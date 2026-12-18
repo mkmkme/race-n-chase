@@ -1,3 +1,6 @@
+mod assets;
+
+use assets::Assets;
 use clap::{arg, Command};
 use env_logger::Env;
 use font_dump::{print_bitmap, Font, FontParser};
@@ -76,7 +79,7 @@ fn main() -> MainResult {
 }
 
 fn run_fxt2txt(filename: &str, key: Option<&str>) -> MainResult {
-    let map = fxt2txt::parse_fxt(filename)?;
+    let map = fxt2txt::parse_fxt_reader(Assets::new()?.open(filename)?);
     if let Some(key) = key {
         let value = map.get(key).ok_or(RNCError::KeyNotFound(key.to_string()))?;
         println!("{key} = {value:?}");
@@ -87,7 +90,7 @@ fn run_fxt2txt(filename: &str, key: Option<&str>) -> MainResult {
 }
 
 fn run_dump_g24_header(filename: &str) -> MainResult {
-    let mut parser = G24Parser::new(filename)?;
+    let mut parser = G24Parser::from_reader(Assets::new()?.open(filename)?);
     let header = parser.parse_header()?;
     println!("{header}");
     Ok(())
@@ -95,7 +98,7 @@ fn run_dump_g24_header(filename: &str) -> MainResult {
 
 fn run_font_dump(filename: &str) -> MainResult {
     info!("Parsing font file: {filename}");
-    let mut parser = FontParser::new(filename)?;
+    let mut parser = FontParser::from_reader(Assets::new()?.open(filename)?);
     let font = Font::new(&mut parser);
     let char_bitmap = font.character_bitmap(0);
     print_bitmap(&char_bitmap);
