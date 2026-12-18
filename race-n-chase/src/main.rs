@@ -1,5 +1,8 @@
 mod assets;
 mod display_font;
+mod g24_dumper;
+
+use std::path::PathBuf;
 
 use assets::Assets;
 use clap::{arg, Command};
@@ -38,6 +41,14 @@ fn cli() -> Command {
                 .arg_required_else_help(true),
         )
         .subcommand(
+            Command::new("g24-dumper")
+                .about("Export a G24 sprite to a BMP file")
+                .arg(arg!(<FILE> "G24 asset name"))
+                .arg(arg!(<INDEX> "Sprite index").value_parser(clap::value_parser!(usize)))
+                .arg(arg!(<OUT> "Output BMP file").value_parser(clap::value_parser!(PathBuf)))
+                .arg_required_else_help(true),
+        )
+        .subcommand(
             Command::new("fxt2txt")
                 .about("Decode FXT file")
                 .arg(arg!(<FILE> "FXT file to decode"))
@@ -65,6 +76,12 @@ fn main() -> MainResult {
         Some(("dump-g24-header", sub_matches)) => {
             let path = sub_matches.get_one::<String>("FILE").expect("required");
             return run_dump_g24_header(path);
+        }
+        Some(("g24-dumper", sub_matches)) => {
+            let file = sub_matches.get_one::<String>("FILE").expect("required");
+            let index = sub_matches.get_one::<usize>("INDEX").expect("required");
+            let output = sub_matches.get_one::<PathBuf>("OUT").expect("required");
+            return g24_dumper::run(file, *index, output);
         }
         Some(("fxt2txt", sub_matches)) => {
             let path = sub_matches.get_one::<String>("FILE").expect("required");
