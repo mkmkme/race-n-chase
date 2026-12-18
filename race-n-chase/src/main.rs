@@ -1,6 +1,10 @@
 mod assets;
 mod display_font;
+mod font_renderer;
 mod g24_dumper;
+mod spriteplayer;
+mod textured_quad;
+mod window;
 
 use std::path::PathBuf;
 
@@ -62,6 +66,11 @@ fn cli() -> Command {
                 .arg_required_else_help(true),
         )
         .subcommand(Command::new("display-font").about("Display a sample of the GTA bitmap font"))
+        .subcommand(
+            Command::new("spriteplayer")
+                .about("Display sprites from a GTA style file")
+                .arg(arg!([STYLE_FILENAME] "G24 asset name").default_value("STYLE001.G24")),
+        )
 }
 
 fn main() -> MainResult {
@@ -93,6 +102,12 @@ fn main() -> MainResult {
             return run_font_dump(path);
         }
         Some(("display-font", _)) => return display_font::run(),
+        Some(("spriteplayer", sub_matches)) => {
+            let style = sub_matches
+                .get_one::<String>("STYLE_FILENAME")
+                .expect("default style");
+            return spriteplayer::run(style);
+        }
         _ => unreachable!(),
     }
     Ok(())
