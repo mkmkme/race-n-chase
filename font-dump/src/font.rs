@@ -70,9 +70,15 @@ impl Font {
         let char_height = read_byte(parser);
         info!("font contains {num_chars} characters, each {char_height} pixels high");
         let mut chars = Vec::with_capacity(num_chars as usize);
+        let mut total_width = 0u32;
+        let mut largest_width = 0;
         for _ in 0..num_chars {
-            chars.push(Character::new(parser, char_height));
+            let character = Character::new(parser, char_height);
+            total_width += u32::from(character.width);
+            largest_width = largest_width.max(character.width);
+            chars.push(character);
         }
+        info!("total width {total_width} largest width {largest_width}");
         Self {
             char_height,
             chars,
