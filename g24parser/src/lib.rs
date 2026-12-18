@@ -60,6 +60,25 @@ impl SpriteNumbers {
     }
 }
 
+#[derive(Debug)]
+pub struct DeltaInfo {
+    pub size: u16,
+    /// Byte offset from the start of the sprite graphics section.
+    pub offset: u32,
+}
+
+#[derive(Debug)]
+pub struct SpriteInfo {
+    pub width: u8,
+    pub height: u8,
+    pub size: u16,
+    pub clut: u16,
+    pub x_offset: u8,
+    pub y_offset: u8,
+    pub page: u16,
+    pub deltas: Vec<DeltaInfo>,
+}
+
 pub struct G24Header {
     side_size: u32,
     lid_size: u32,
@@ -76,6 +95,28 @@ pub struct G24Header {
     sprite_info_size: u32,
     sprite_graphics_size: u32,
     sprite_numbers_size: u32,
+}
+
+impl G24Header {
+    fn bytes_before_sprite_info(&self) -> Result<u64, G24ParserError> {
+        let tile_sizes = [self.side_size, self.lid_size, self.aux_size].map(u64::from);
+        if tile_sizes.iter().any(|size| size % TILE_SIZE != 0) {
+            return Err(G24ParserError::InvalidTileSizes);
+        }
+
+        // The three tile sections are padded together to four-tile pages.
+        let tiles = tile_sizes
+            .into_iter()
+            .sum::<u64>()
+            .next_multiple_of(4 * TILE_SIZE);
+        let clut = u64::from(self.clut_size).next_multiple_of(CLUT_PAGE_SIZE);
+        Ok(tiles
+            + u64::from(self.animation_size)
+            + clut
+            + u64::from(self.palette_index_size)
+            + u64::from(self.object_info_size)
+            + u64::from(self.car_info_size))
+    }
 }
 
 impl fmt::Display for G24Header {
@@ -110,6 +151,10 @@ pub enum G24ParserError {
     InvalidSpriteNumber(u32),
     #[error("Tile texture section sizes must be multiples of 4096")]
     InvalidTileSizes,
+    #[error("Sprite info size mismatch: {width}x{height} != {size}")]
+    InvalidSpriteSize { width: u8, height: u8, size: u16 },
+    #[error("Invalid sprite delta count {0}, expected at most 32")]
+    InvalidDeltaCount(u8),
 }
 
 impl G24Parser<File> {
@@ -186,33 +231,66 @@ impl<R: Read> G24Parser<R> {
         })
     }
 
+    /// Read sprite records from a stream positioned at the G24 header.
+    pub fn parse_sprite_info(&mut self) -> Result<Vec<SpriteInfo>, G24ParserError> {
+        let header = self.parse_header()?;
+        self.skip(header.bytes_before_sprite_info()?)?;
+        let mut section = self.0.by_ref().take(u64::from(header.sprite_info_size));
+        let mut sprites = Vec::new();
+
+        while section.limit() != 0 {
+            let mut record = [0; 12];
+            section.read_exact(&mut record)?;
+            let [width, height, delta_count, compression, ..] = record;
+            let size = u16::from_le_bytes([record[4], record[5]]);
+
+            if compression != 0 {
+                warn!("Compression flag active in sprite!");
+            }
+            if u16::from(width) * u16::from(height) != size {
+                return Err(G24ParserError::InvalidSpriteSize {
+                    width,
+                    height,
+                    size,
+                });
+            }
+            if delta_count > 32 {
+                return Err(G24ParserError::InvalidDeltaCount(delta_count));
+            }
+
+            let mut deltas = Vec::with_capacity(usize::from(delta_count));
+            for _ in 0..delta_count {
+                let mut delta = [0; 6];
+                section.read_exact(&mut delta)?;
+                deltas.push(DeltaInfo {
+                    size: u16::from_le_bytes([delta[0], delta[1]]),
+                    offset: u32::from_le_bytes([delta[2], delta[3], delta[4], delta[5]]),
+                });
+            }
+
+            sprites.push(SpriteInfo {
+                width,
+                height,
+                size,
+                clut: u16::from_le_bytes([record[6], record[7]]),
+                x_offset: record[8],
+                y_offset: record[9],
+                page: u16::from_le_bytes([record[10], record[11]]),
+                deltas,
+            });
+        }
+
+        Ok(sprites)
+    }
+
     /// Read the sprite counts from a stream positioned at the G24 header.
     pub fn parse_sprite_numbers(&mut self) -> Result<SpriteNumbers, G24ParserError> {
         let header = self.parse_header()?;
-        let tile_sizes = [header.side_size, header.lid_size, header.aux_size].map(u64::from);
-        if tile_sizes.iter().any(|size| size % TILE_SIZE != 0) {
-            return Err(G24ParserError::InvalidTileSizes);
-        }
-
-        // The three tile sections are padded together to four-tile pages.
-        let tiles = tile_sizes
-            .into_iter()
-            .sum::<u64>()
-            .next_multiple_of(4 * TILE_SIZE);
-        let clut = u64::from(header.clut_size).next_multiple_of(CLUT_PAGE_SIZE);
-        let bytes_to_skip = tiles
-            + u64::from(header.animation_size)
-            + clut
-            + u64::from(header.palette_index_size)
-            + u64::from(header.object_info_size)
-            + u64::from(header.car_info_size)
-            + u64::from(header.sprite_info_size)
-            + u64::from(header.sprite_graphics_size);
-
-        let skipped = io::copy(&mut self.0.by_ref().take(bytes_to_skip), &mut io::sink())?;
-        if skipped != bytes_to_skip {
-            return Err(io::Error::from(io::ErrorKind::UnexpectedEof).into());
-        }
+        self.skip(
+            header.bytes_before_sprite_info()?
+                + u64::from(header.sprite_info_size)
+                + u64::from(header.sprite_graphics_size),
+        )?;
 
         let mut counts = [0; SPRITE_TYPE_COUNT];
         for count in &mut counts {
@@ -221,5 +299,13 @@ impl<R: Read> G24Parser<R> {
             *count = u16::from_le_bytes(bytes);
         }
         Ok(SpriteNumbers(counts))
+    }
+
+    fn skip(&mut self, bytes: u64) -> io::Result<()> {
+        let skipped = io::copy(&mut self.0.by_ref().take(bytes), &mut io::sink())?;
+        if skipped != bytes {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
+        Ok(())
     }
 }
