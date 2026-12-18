@@ -1,4 +1,5 @@
 mod assets;
+mod display_font;
 
 use assets::Assets;
 use clap::{arg, Command};
@@ -49,6 +50,7 @@ fn cli() -> Command {
                 .arg(arg!(<FILE> "Font file"))
                 .arg_required_else_help(true),
         )
+        .subcommand(Command::new("display-font").about("Display a sample of the GTA bitmap font"))
 }
 
 fn main() -> MainResult {
@@ -73,6 +75,7 @@ fn main() -> MainResult {
             let path = sub_matches.get_one::<String>("FILE").expect("required");
             return run_font_dump(path);
         }
+        Some(("display-font", _)) => return display_font::run(),
         _ => unreachable!(),
     }
     Ok(())
