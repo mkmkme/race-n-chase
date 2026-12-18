@@ -10,7 +10,9 @@ extern crate log;
 
 const HEADER_GRAPHICS_VERSION: u32 = 336;
 const TILE_SIZE: u64 = 4096;
-const CLUT_PAGE_SIZE: u64 = 65536;
+const CLUT_PAGE_SIZE: usize = 65536;
+const CLUTS_PER_PAGE: usize = 64;
+const SPRITE_PAGE_SIDE: usize = 256;
 const SPRITE_TYPE_COUNT: usize = 21;
 const EXPECTED_SPRITE_NUMBER: u32 = (SPRITE_TYPE_COUNT * size_of::<u16>()) as u32;
 
@@ -79,6 +81,81 @@ pub struct SpriteInfo {
     pub deltas: Vec<DeltaInfo>,
 }
 
+pub struct SpriteBitmap {
+    pub width: u8,
+    pub height: u8,
+    /// RGBA pixels in top-to-bottom row order.
+    pub pixels: Vec<u8>,
+}
+
+pub struct G24Sprites {
+    pub sprite_numbers: SpriteNumbers,
+    sprite_info: Vec<SpriteInfo>,
+    sprite_graphics: Vec<u8>,
+    clut: Vec<u8>,
+    palette_indices: Vec<u16>,
+    tile_clut_count: usize,
+}
+
+impl G24Sprites {
+    /// Decode the base sprite without a remap or deltas.
+    pub fn sprite_bitmap(&self, id: usize) -> Result<SpriteBitmap, G24ParserError> {
+        let info = self
+            .sprite_info
+            .get(id)
+            .ok_or(G24ParserError::InvalidSpriteIndex(id))?;
+        let x = usize::from(info.x_offset);
+        let y = usize::from(info.y_offset);
+        let width = usize::from(info.width);
+        let height = usize::from(info.height);
+        if x + width > SPRITE_PAGE_SIDE || y + height > SPRITE_PAGE_SIDE {
+            return Err(G24ParserError::InvalidSpritePage(id));
+        }
+        let page = self
+            .sprite_graphics
+            .as_chunks::<{ SPRITE_PAGE_SIDE * SPRITE_PAGE_SIDE }>()
+            .0
+            .get(usize::from(info.page))
+            .ok_or(G24ParserError::InvalidSpritePage(id))?;
+
+        let palette_index = self.tile_clut_count + usize::from(info.clut);
+        let palette = usize::from(
+            *self
+                .palette_indices
+                .get(palette_index)
+                .ok_or(G24ParserError::InvalidSpritePalette(id))?,
+        );
+        let colors = self
+            .clut
+            .as_chunks::<CLUT_PAGE_SIZE>()
+            .0
+            .get(palette / CLUTS_PER_PAGE)
+            .ok_or(G24ParserError::InvalidSpritePalette(id))?;
+        let palette_offset = (palette % CLUTS_PER_PAGE) * 4;
+
+        let mut pixels = Vec::with_capacity(width * height * 4);
+        let rows = page.as_chunks::<SPRITE_PAGE_SIDE>().0;
+        for row in &rows[y..y + height] {
+            for &index in &row[x..x + width] {
+                let color = usize::from(index) * CLUTS_PER_PAGE * 4 + palette_offset;
+                let alpha = if index == 0 { 0 } else { 255 };
+                pixels.extend_from_slice(&[
+                    colors[color + 2],
+                    colors[color + 1],
+                    colors[color],
+                    alpha,
+                ]);
+            }
+        }
+
+        Ok(SpriteBitmap {
+            width: info.width,
+            height: info.height,
+            pixels,
+        })
+    }
+}
+
 pub struct G24Header {
     side_size: u32,
     lid_size: u32,
@@ -98,7 +175,7 @@ pub struct G24Header {
 }
 
 impl G24Header {
-    fn bytes_before_sprite_info(&self) -> Result<u64, G24ParserError> {
+    fn bytes_before_clut(&self) -> Result<u64, G24ParserError> {
         let tile_sizes = [self.side_size, self.lid_size, self.aux_size].map(u64::from);
         if tile_sizes.iter().any(|size| size % TILE_SIZE != 0) {
             return Err(G24ParserError::InvalidTileSizes);
@@ -109,13 +186,7 @@ impl G24Header {
             .into_iter()
             .sum::<u64>()
             .next_multiple_of(4 * TILE_SIZE);
-        let clut = u64::from(self.clut_size).next_multiple_of(CLUT_PAGE_SIZE);
-        Ok(tiles
-            + u64::from(self.animation_size)
-            + clut
-            + u64::from(self.palette_index_size)
-            + u64::from(self.object_info_size)
-            + u64::from(self.car_info_size))
+        Ok(tiles + u64::from(self.animation_size))
     }
 }
 
@@ -155,6 +226,14 @@ pub enum G24ParserError {
     InvalidSpriteSize { width: u8, height: u8, size: u16 },
     #[error("Invalid sprite delta count {0}, expected at most 32")]
     InvalidDeltaCount(u8),
+    #[error("Palette index section size must be a multiple of 2")]
+    InvalidPaletteIndexSize,
+    #[error("Sprite index {0} is out of range")]
+    InvalidSpriteIndex(usize),
+    #[error("Sprite {0} has an invalid graphics page or rectangle")]
+    InvalidSpritePage(usize),
+    #[error("Sprite {0} has an invalid palette")]
+    InvalidSpritePalette(usize),
 }
 
 impl G24Parser<File> {
@@ -231,11 +310,60 @@ impl<R: Read> G24Parser<R> {
         })
     }
 
-    /// Read sprite records from a stream positioned at the G24 header.
-    pub fn parse_sprite_info(&mut self) -> Result<Vec<SpriteInfo>, G24ParserError> {
+    /// Read the sprite sections from a stream positioned at the G24 header.
+    pub fn parse_sprites(&mut self) -> Result<G24Sprites, G24ParserError> {
         let header = self.parse_header()?;
-        self.skip(header.bytes_before_sprite_info()?)?;
-        let mut section = self.0.by_ref().take(u64::from(header.sprite_info_size));
+        let bytes_before_clut = header.bytes_before_clut()?;
+        info!("Anim size: {}", header.animation_size);
+        info!(
+            "Obj-info size: {} car-size: {} sprite-info size: {} graphic size: {} numbers s: {}",
+            header.object_info_size,
+            header.car_info_size,
+            header.sprite_info_size,
+            header.sprite_graphics_size,
+            header.sprite_numbers_size,
+        );
+        info!(
+            "clut: {} tileclut: {} spriteclut: {} newcar: {} fontclut: {}",
+            header.clut_size,
+            header.tile_clut_size,
+            header.sprite_clut_size,
+            header.new_car_clut_size,
+            header.font_clut_size,
+        );
+        info!("pal-index size: {}", header.palette_index_size);
+
+        self.skip(bytes_before_clut)?;
+        let clut =
+            self.read_section(u64::from(header.clut_size).next_multiple_of(CLUT_PAGE_SIZE as u64))?;
+        if header.palette_index_size % 2 != 0 {
+            return Err(G24ParserError::InvalidPaletteIndexSize);
+        }
+        let palette_indices = self
+            .read_section(u64::from(header.palette_index_size))?
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .copied()
+            .map(u16::from_le_bytes)
+            .collect();
+        self.skip(u64::from(header.object_info_size) + u64::from(header.car_info_size))?;
+        let sprite_info = self.read_sprite_info(header.sprite_info_size)?;
+        let sprite_graphics = self.read_section(u64::from(header.sprite_graphics_size))?;
+        let sprite_numbers = self.read_sprite_numbers()?;
+
+        Ok(G24Sprites {
+            sprite_numbers,
+            sprite_info,
+            sprite_graphics,
+            clut,
+            palette_indices,
+            tile_clut_count: (header.tile_clut_size / 1024) as usize,
+        })
+    }
+
+    fn read_sprite_info(&mut self, size: u32) -> Result<Vec<SpriteInfo>, G24ParserError> {
+        let mut section = self.0.by_ref().take(u64::from(size));
         let mut sprites = Vec::new();
 
         while section.limit() != 0 {
@@ -283,15 +411,7 @@ impl<R: Read> G24Parser<R> {
         Ok(sprites)
     }
 
-    /// Read the sprite counts from a stream positioned at the G24 header.
-    pub fn parse_sprite_numbers(&mut self) -> Result<SpriteNumbers, G24ParserError> {
-        let header = self.parse_header()?;
-        self.skip(
-            header.bytes_before_sprite_info()?
-                + u64::from(header.sprite_info_size)
-                + u64::from(header.sprite_graphics_size),
-        )?;
-
+    fn read_sprite_numbers(&mut self) -> io::Result<SpriteNumbers> {
         let mut counts = [0; SPRITE_TYPE_COUNT];
         for count in &mut counts {
             let mut bytes = [0; 2];
@@ -299,6 +419,16 @@ impl<R: Read> G24Parser<R> {
             *count = u16::from_le_bytes(bytes);
         }
         Ok(SpriteNumbers(counts))
+    }
+
+    fn read_section(&mut self, size: u64) -> io::Result<Vec<u8>> {
+        let mut bytes = Vec::new();
+        let mut section = self.0.by_ref().take(size);
+        section.read_to_end(&mut bytes)?;
+        if section.limit() != 0 {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
+        Ok(bytes)
     }
 
     fn skip(&mut self, bytes: u64) -> io::Result<()> {
