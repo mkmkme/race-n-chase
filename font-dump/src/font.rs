@@ -84,13 +84,35 @@ impl Font {
         self.char_height
     }
 
-    pub fn character_width(&self) -> u8 {
-        self.chars[0].width
+    pub fn character_width(&self, idx: usize) -> u8 {
+        self.chars[idx].width
+    }
+
+    pub fn character_advance(&self, idx: usize) -> f32 {
+        f32::from(self.character_width(idx)) * 1.1
     }
 
     pub fn character_bitmap(&self, idx: usize) -> Vec<u8> {
         let char = &self.chars[idx];
         self.palette.apply(&char.data)
+    }
+}
+
+/// OpenGTA's character map for F_MTEXT.FON. Unmapped bytes use glyph zero.
+pub fn mtext_glyph_index(character: u8) -> usize {
+    match character {
+        b'"' => 1,
+        b'#' => 2,
+        b'$' => 3,
+        b'%' => 4,
+        b'\'' => 6,
+        b'(' => 7,
+        b')' => 8,
+        169 => 9,
+        b','..=b'9' | b':'..=b'?' | b'A'..=b'Z' | b'\\' | b'a'..=b'z' => {
+            usize::from(character - 33)
+        }
+        _ => 0,
     }
 }
 

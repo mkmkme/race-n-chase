@@ -2,7 +2,7 @@
 extern crate log;
 
 mod font;
-pub use font::{Font, FontParser};
+pub use font::{mtext_glyph_index, Font, FontParser};
 
 // XXX: This is just a test function, it should be removed
 pub fn print_bitmap(bitmap: &Vec<u8>) {
