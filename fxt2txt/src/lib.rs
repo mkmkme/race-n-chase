@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, io::Read};
 
 use file_decoder::Decoder;
 
@@ -29,6 +29,11 @@ struct Parser<T: Decoder> {
 /// Parses a FXT file and returns a HashMap with the keys and values.
 pub fn parse_fxt(filename: &str) -> Result<HashMap<String, String>, std::io::Error> {
     file_decoder::FileDecoder::new(filename).map(parse_fxt_impl)
+}
+
+/// Parses FXT data from an open reader.
+pub fn parse_fxt_reader(reader: impl Read) -> HashMap<String, String> {
+    parse_fxt_impl(file_decoder::FileDecoder::from_reader(reader))
 }
 
 fn parse_fxt_impl<T: Decoder + Iterator<Item = char>>(decoder: T) -> HashMap<String, String> {

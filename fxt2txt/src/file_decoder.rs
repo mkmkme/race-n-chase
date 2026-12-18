@@ -8,22 +8,27 @@ pub trait Decoder {
 }
 
 /// A decoder that reads from a file byte by byte and decodes the bytes into characters.
-pub struct FileDecoder {
-    reader: BufReader<File>,
+pub struct FileDecoder<R = File> {
+    reader: BufReader<R>,
     cur_char: u8,
     cur_pos: usize,
     char_unread: bool,
 }
 
-impl FileDecoder {
-    pub fn new(filename: &str) -> Result<FileDecoder, std::io::Error> {
-        let file = File::open(filename)?;
-        Ok(FileDecoder {
-            reader: BufReader::new(file),
+impl FileDecoder<File> {
+    pub fn new(filename: &str) -> Result<Self, std::io::Error> {
+        File::open(filename).map(Self::from_reader)
+    }
+}
+
+impl<R: Read> FileDecoder<R> {
+    pub fn from_reader(reader: R) -> Self {
+        Self {
+            reader: BufReader::new(reader),
             cur_char: 0,
             cur_pos: 0,
             char_unread: false,
-        })
+        }
     }
 
     /// Decode the current byte into a character.
@@ -48,7 +53,7 @@ impl FileDecoder {
     }
 }
 
-impl Iterator for FileDecoder {
+impl<R: Read> Iterator for FileDecoder<R> {
     type Item = char;
 
     fn next(&mut self) -> Option<Self::Item> {
@@ -63,7 +68,7 @@ impl Iterator for FileDecoder {
     }
 }
 
-impl Decoder for FileDecoder {
+impl<R> Decoder for FileDecoder<R> {
     fn position(&self) -> usize {
         self.cur_pos
     }

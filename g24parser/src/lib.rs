@@ -11,7 +11,7 @@ extern crate log;
 const HEADER_GRAPHICS_VERSION: u32 = 336;
 const EXPECTED_SPRITE_NUMBER: u32 = 42;
 
-pub struct G24Parser(BufReader<File>);
+pub struct G24Parser<R = File>(BufReader<R>);
 
 pub struct G24Header {
     side_size: u32,
@@ -61,10 +61,15 @@ pub enum G24ParserError {
     InvalidSpriteNumber(u32),
 }
 
-impl G24Parser {
+impl G24Parser<File> {
     pub fn new(filename: &str) -> Result<Self, std::io::Error> {
-        let file = File::open(filename)?;
-        Ok(Self(BufReader::new(file)))
+        File::open(filename).map(Self::from_reader)
+    }
+}
+
+impl<R: Read> G24Parser<R> {
+    pub fn from_reader(reader: R) -> Self {
+        Self(BufReader::new(reader))
     }
 
     pub fn parse_header(&mut self) -> Result<G24Header, G24ParserError> {

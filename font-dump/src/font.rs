@@ -16,16 +16,16 @@ pub struct Font {
     palette: Palette,
 }
 
-pub struct FontParser(BufReader<File>);
+pub struct FontParser<R = File>(BufReader<R>);
 
-fn read_byte(parser: &mut FontParser) -> u8 {
+fn read_byte(parser: &mut FontParser<impl Read>) -> u8 {
     let mut buf = [0u8; 1];
     parser.0.read_exact(&mut buf).expect("Failed to read byte");
     buf[0]
 }
 
 impl Character {
-    pub fn new(parser: &mut FontParser, height: u8) -> Self {
+    pub fn new(parser: &mut FontParser<impl Read>, height: u8) -> Self {
         let width = read_byte(parser);
         let length = height as usize * width as usize;
         let mut data = vec![0; length];
@@ -38,7 +38,7 @@ impl Character {
 }
 
 impl Palette {
-    fn new(parser: &mut FontParser) -> Self {
+    fn new(parser: &mut FontParser<impl Read>) -> Self {
         let mut palette = [0; 256 * 3];
         parser
             .0
@@ -65,7 +65,7 @@ impl Palette {
 }
 
 impl Font {
-    pub fn new(parser: &mut FontParser) -> Self {
+    pub fn new(parser: &mut FontParser<impl Read>) -> Self {
         let num_chars = read_byte(parser);
         let char_height = read_byte(parser);
         info!("font contains {num_chars} characters, each {char_height} pixels high");
@@ -94,9 +94,14 @@ impl Font {
     }
 }
 
-impl FontParser {
+impl FontParser<File> {
     pub fn new(filename: &str) -> Result<Self, std::io::Error> {
-        let file = File::open(filename)?;
-        Ok(Self(BufReader::new(file)))
+        File::open(filename).map(Self::from_reader)
+    }
+}
+
+impl<R: Read> FontParser<R> {
+    pub fn from_reader(reader: R) -> Self {
+        Self(BufReader::new(reader))
     }
 }
