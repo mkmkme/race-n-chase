@@ -29,17 +29,13 @@ jobs:
 
     strategy:
       matrix:
-        build: [Linux, macOS, Win32, Win64, Linux-beta]
+        build: [Linux, macOS, Win64, Linux-beta]
 
         include:
           - build: Linux
             os: ubuntu-latest
           - build: macOS
             os: macOS-latest
-          - build: Win32
-            os: windows-latest
-            rust: stable-i686-pc-windows-msvc
-            target: i686-pc-windows-msvc
           - build: Win64
             os: windows-latest
           - build: Linux-beta
