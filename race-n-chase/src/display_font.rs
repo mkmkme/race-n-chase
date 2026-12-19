@@ -20,7 +20,7 @@ pub fn run() -> MainResult {
     miniquad::start(viewer_config("Display Font"), move || {
         let mut graphics = window::new_rendering_backend();
         let quad = TexturedQuad::new(graphics.as_mut());
-        let label = FontRenderer::new(graphics.as_mut(), &font, TEXT, 5.0);
+        let label = FontRenderer::new(graphics.as_mut(), font, TEXT, 5.0);
         Box::new(DisplayFont {
             graphics,
             quad,

@@ -2,6 +2,7 @@ mod assets;
 mod display_font;
 mod font_renderer;
 mod g24_dumper;
+mod sprite_cache;
 mod spriteplayer;
 mod textured_quad;
 mod window;

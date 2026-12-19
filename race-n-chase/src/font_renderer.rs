@@ -12,40 +12,44 @@ struct Glyph {
 }
 
 pub struct FontRenderer {
+    font: Font,
     textures: HashMap<usize, TextureId>,
     glyphs: Vec<Glyph>,
-    height: f32,
 }
 
 impl FontRenderer {
-    pub fn new(graphics: &mut dyn RenderingBackend, font: &Font, text: &str, mut x: f32) -> Self {
-        let mut textures = HashMap::new();
-        let mut glyphs = Vec::new();
+    pub fn new(graphics: &mut dyn RenderingBackend, font: Font, text: &str, x: f32) -> Self {
+        let mut renderer = Self {
+            font,
+            textures: HashMap::new(),
+            glyphs: Vec::new(),
+        };
+        renderer.set_text(graphics, text, x);
+        renderer
+    }
+
+    pub fn set_text(&mut self, graphics: &mut dyn RenderingBackend, text: &str, mut x: f32) {
+        self.glyphs.clear();
+        let font = &self.font;
         let height = font.character_height();
         for character in text.bytes() {
             let glyph = mtext_glyph_index(character);
             if character != b' ' {
                 let width = font.character_width(glyph);
-                let texture = *textures.entry(glyph).or_insert_with(|| {
+                let texture = *self.textures.entry(glyph).or_insert_with(|| {
                     graphics.new_texture_from_rgba8(
                         width.into(),
                         height.into(),
                         &font.character_bitmap(glyph),
                     )
                 });
-                glyphs.push(Glyph {
+                self.glyphs.push(Glyph {
                     texture,
                     x,
                     width: f32::from(width),
                 });
             }
             x += font.character_advance(glyph);
-        }
-
-        Self {
-            textures,
-            glyphs,
-            height: f32::from(height),
         }
     }
 
@@ -56,12 +60,13 @@ impl FontRenderer {
         viewport: [f32; 2],
         y: f32,
     ) {
+        let height = f32::from(self.font.character_height());
         for glyph in &self.glyphs {
             quad.draw(
                 graphics,
                 glyph.texture,
                 viewport,
-                [glyph.x, y, glyph.width, self.height],
+                [glyph.x, y, glyph.width, height],
             );
         }
     }
