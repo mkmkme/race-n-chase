@@ -6,9 +6,9 @@ use miniquad::{
 };
 
 const QUAD_INDICES: [u16; 6] = [0, 1, 2, 0, 2, 3];
-const GLSL_VERTEX: &str = include_str!("../shaders/font.vert");
-const GLSL_FRAGMENT: &str = include_str!("../shaders/font.frag");
-const MSL: &str = include_str!("../shaders/font.metal");
+const GLSL_VERTEX: &str = include_str!("shaders/font.vert");
+const GLSL_FRAGMENT: &str = include_str!("shaders/font.frag");
+const MSL: &str = include_str!("shaders/font.metal");
 
 #[repr(C)]
 struct Vertex {

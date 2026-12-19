@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
-use font_dump::{mtext_glyph_index, Font};
 use miniquad::{RenderingBackend, TextureId};
+use race_n_chase::font::{mtext_glyph_index, Font};
 
 use crate::textured_quad::TexturedQuad;
 

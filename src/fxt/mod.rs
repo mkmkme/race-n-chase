@@ -1,9 +1,7 @@
 use std::{collections::HashMap, io::Read};
 
 use file_decoder::Decoder;
-
-#[macro_use]
-extern crate log;
+use log::{debug, warn};
 
 pub mod file_decoder;
 

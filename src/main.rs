@@ -1,6 +1,10 @@
 mod assets;
 mod display_font;
+mod dump_car;
+mod dump_g24_header;
+mod font_dump;
 mod font_renderer;
+mod fxt2txt;
 mod g24_dumper;
 mod sprite_cache;
 mod spriteplayer;
@@ -9,26 +13,12 @@ mod window;
 
 use std::path::PathBuf;
 
-use assets::Assets;
 use clap::{arg, Command};
 use env_logger::Env;
-use font_dump::{print_bitmap, Font, FontParser};
-use g24parser::{G24Parser, G24ParserError};
 use main_error::MainResult;
-use thiserror::Error;
 
 #[macro_use]
 extern crate log;
-
-#[derive(Error, Debug)]
-enum RNCError {
-    #[error("Key {0:?} not found in FXT file")]
-    KeyNotFound(String),
-    #[error(transparent)]
-    IOError(#[from] std::io::Error),
-    #[error(transparent)]
-    G24ParserError(#[from] G24ParserError),
-}
 
 fn cli() -> Command {
     Command::new("race-n-chase")
@@ -81,62 +71,34 @@ fn main() -> MainResult {
     match matches.subcommand() {
         Some(("dump-car", sub_matches)) => {
             let path = sub_matches.get_one::<String>("FILE").expect("required");
-            println!("path is {:?}", path);
+            dump_car::run(path)
         }
         Some(("dump-g24-header", sub_matches)) => {
             let path = sub_matches.get_one::<String>("FILE").expect("required");
-            return run_dump_g24_header(path);
+            dump_g24_header::run(path)
         }
         Some(("g24-dumper", sub_matches)) => {
             let file = sub_matches.get_one::<String>("FILE").expect("required");
             let index = sub_matches.get_one::<usize>("INDEX").expect("required");
             let output = sub_matches.get_one::<PathBuf>("OUT").expect("required");
-            return g24_dumper::run(file, *index, output);
+            g24_dumper::run(file, *index, output)
         }
         Some(("fxt2txt", sub_matches)) => {
             let path = sub_matches.get_one::<String>("FILE").expect("required");
             let key = sub_matches.get_one::<String>("KEY");
-            return run_fxt2txt(path, key.map(|x| x.as_str()));
+            fxt2txt::run(path, key.map(String::as_str))
         }
         Some(("font-dump", sub_matches)) => {
             let path = sub_matches.get_one::<String>("FILE").expect("required");
-            return run_font_dump(path);
+            font_dump::run(path)
         }
-        Some(("display-font", _)) => return display_font::run(),
+        Some(("display-font", _)) => display_font::run(),
         Some(("spriteplayer", sub_matches)) => {
             let style = sub_matches
                 .get_one::<String>("STYLE_FILENAME")
                 .expect("default style");
-            return spriteplayer::run(style);
+            spriteplayer::run(style)
         }
         _ => unreachable!(),
     }
-    Ok(())
-}
-
-fn run_fxt2txt(filename: &str, key: Option<&str>) -> MainResult {
-    let map = fxt2txt::parse_fxt_reader(Assets::new()?.open(filename)?);
-    if let Some(key) = key {
-        let value = map.get(key).ok_or(RNCError::KeyNotFound(key.to_string()))?;
-        println!("{key} = {value:?}");
-    } else {
-        println!("{map:?}");
-    }
-    Ok(())
-}
-
-fn run_dump_g24_header(filename: &str) -> MainResult {
-    let mut parser = G24Parser::from_reader(Assets::new()?.open(filename)?);
-    let header = parser.parse_header()?;
-    println!("{header}");
-    Ok(())
-}
-
-fn run_font_dump(filename: &str) -> MainResult {
-    info!("Parsing font file: {filename}");
-    let mut parser = FontParser::from_reader(Assets::new()?.open(filename)?);
-    let font = Font::new(&mut parser);
-    let char_bitmap = font.character_bitmap(0);
-    print_bitmap(&char_bitmap);
-    Ok(())
 }

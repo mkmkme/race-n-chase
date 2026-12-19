@@ -3,9 +3,9 @@ use std::{
     io,
 };
 
-use g24parser::{G24Sprites, SpriteBitmap};
 use main_error::{MainError, MainResult};
 use miniquad::{FilterMode, MipmapFilterMode, RenderingBackend, TextureId};
+use race_n_chase::g24parser::{G24Sprites, SpriteBitmap};
 
 pub struct SpriteTexture {
     pub texture: TextureId,

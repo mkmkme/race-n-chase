@@ -4,8 +4,8 @@ use std::{
     path::Path,
 };
 
-use g24parser::{G24Parser, SpriteBitmap};
 use main_error::MainResult;
+use race_n_chase::g24parser::{G24Parser, SpriteBitmap};
 
 use crate::assets::Assets;
 

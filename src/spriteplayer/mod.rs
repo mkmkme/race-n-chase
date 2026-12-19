@@ -1,9 +1,11 @@
 use std::io;
 
-use font_dump::{Font, FontParser};
-use g24parser::{G24Parser, G24Sprites, SpriteType};
 use main_error::MainResult;
 use miniquad::{window, EventHandler, KeyCode, KeyMods, PassAction, RenderingBackend};
+use race_n_chase::{
+    font::{Font, FontParser},
+    g24parser::{G24Parser, G24Sprites, SpriteType},
+};
 
 use crate::{
     assets::Assets, font_renderer::FontRenderer, sprite_cache::SpriteCache,

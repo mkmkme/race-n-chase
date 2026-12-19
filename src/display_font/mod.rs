@@ -1,6 +1,6 @@
-use font_dump::{Font, FontParser};
 use main_error::MainResult;
 use miniquad::{window, EventHandler, KeyCode, KeyMods, PassAction, RenderingBackend};
+use race_n_chase::font::{Font, FontParser};
 
 use crate::{
     assets::Assets,

@@ -3,6 +3,8 @@ use std::{
     io::{BufReader, Read},
 };
 
+use log::info;
+
 pub struct Character {
     pub width: u8,
     pub data: Vec<u8>,

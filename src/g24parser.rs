@@ -5,8 +5,7 @@ use std::{
 };
 use thiserror::Error;
 
-#[macro_use]
-extern crate log;
+use log::{info, warn};
 
 const HEADER_GRAPHICS_VERSION: u32 = 336;
 const TILE_SIZE: u64 = 4096;

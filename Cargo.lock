@@ -73,10 +73,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
 
 [[package]]
-name = "car_dump"
-version = "0.1.0"
-
-[[package]]
 name = "cfg-if"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -175,29 +171,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "626d4928326b646e70f65ed36fc7cf9f206bdb68a0019ee7c6b4709da4e084c4"
 dependencies = [
  "zlib-rs",
-]
-
-[[package]]
-name = "font_dump"
-version = "0.1.0"
-dependencies = [
- "log",
-]
-
-[[package]]
-name = "fxt2txt"
-version = "0.1.0"
-dependencies = [
- "env_logger",
- "log",
-]
-
-[[package]]
-name = "g24parser"
-version = "0.1.0"
-dependencies = [
- "log",
- "thiserror",
 ]
 
 [[package]]
@@ -353,9 +326,6 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "env_logger",
- "font_dump",
- "fxt2txt",
- "g24parser",
  "log",
  "main_error",
  "miniquad",
