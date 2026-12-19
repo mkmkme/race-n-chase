@@ -45,6 +45,7 @@ pub fn run(style_filename: &str) -> MainResult {
             sprites,
             cache,
             frame_offset: 0,
+            background: [1.0, 1.0, 1.0, 1.0],
             label,
         })
     });
@@ -57,6 +58,7 @@ struct SpritePlayer {
     sprites: G24Sprites,
     cache: SpriteCache,
     frame_offset: u16,
+    background: [f32; 4],
     label: FontRenderer,
 }
 
@@ -108,7 +110,8 @@ impl EventHandler for SpritePlayer {
         ];
 
         let graphics = self.graphics.as_mut();
-        graphics.begin_default_pass(PassAction::clear_color(1.0, 1.0, 1.0, 1.0));
+        let [red, green, blue, alpha] = self.background;
+        graphics.begin_default_pass(PassAction::clear_color(red, green, blue, alpha));
         self.quad.apply_pipeline(graphics);
         self.quad.draw(graphics, sprite.texture, viewport, rect);
         self.label.draw(graphics, &self.quad, viewport, 10.0);
@@ -125,6 +128,12 @@ impl EventHandler for SpritePlayer {
         let offset = match key {
             KeyCode::Escape => {
                 window::quit();
+                return;
+            }
+            KeyCode::Tab => {
+                let gray = 1.0 - self.background[0];
+                self.background = [gray, gray, gray, 0.0];
+                window::schedule_update();
                 return;
             }
             KeyCode::Comma if self.frame_offset > 0 => self.frame_offset - 1,
