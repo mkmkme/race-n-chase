@@ -7,6 +7,9 @@ use race_n_chase::{
     g24parser::{G24Parser, G24Sprites, SpriteType},
 };
 
+mod line;
+
+use self::line::Lines;
 use crate::{
     assets::Assets, font_renderer::FontRenderer, sprite_cache::SpriteCache,
     textured_quad::TexturedQuad, window::viewer_config,
@@ -19,6 +22,7 @@ const VERTICAL_FOV: f32 = 60.0;
 const NEAR_PLANE: f32 = 0.1;
 const FAR_PLANE: f32 = 250.0;
 const PIXELS_PER_WORLD_UNIT: f32 = 64.0;
+const TEXTURE_BORDER_COLOR: [f32; 4] = [202.0 / 255.0, 31.0 / 255.0, 123.0 / 255.0, 1.0];
 
 pub fn run(style_filename: &str) -> MainResult {
     let (sprites, first_index, bitmap, font) = {
@@ -40,16 +44,19 @@ pub fn run(style_filename: &str) -> MainResult {
     miniquad::start(viewer_config("Spriteplayer"), move || {
         let mut graphics = window::new_rendering_backend();
         let quad = TexturedQuad::new(graphics.as_mut());
+        let lines = Lines::new(graphics.as_mut());
         let cache = SpriteCache::new(graphics.as_mut(), first_index, &bitmap);
         let label = FontRenderer::new(graphics.as_mut(), font, "ped offset 0", 10.0);
         Box::new(SpritePlayer {
             graphics,
             quad,
+            lines,
             sprites,
             cache,
             frame_offset: 0,
             background: [1.0, 1.0, 1.0, 1.0],
             camera_height: INITIAL_CAMERA_HEIGHT,
+            texture_border: false,
             label,
         })
     });
@@ -59,11 +66,13 @@ pub fn run(style_filename: &str) -> MainResult {
 struct SpritePlayer {
     graphics: Box<dyn RenderingBackend>,
     quad: TexturedQuad,
+    lines: Lines,
     sprites: G24Sprites,
     cache: SpriteCache,
     frame_offset: u16,
     background: [f32; 4],
     camera_height: f32,
+    texture_border: bool,
     label: FontRenderer,
 }
 
@@ -120,6 +129,11 @@ impl EventHandler for SpritePlayer {
                 sprite_height,
             ];
             self.quad.draw(graphics, sprite.texture, viewport, rect);
+            if self.texture_border {
+                self.lines
+                    .draw_rect(graphics, viewport, rect, TEXTURE_BORDER_COLOR);
+                self.quad.apply_pipeline(graphics);
+            }
         }
 
         self.label.draw(graphics, &self.quad, viewport, 10.0);
@@ -141,6 +155,11 @@ impl EventHandler for SpritePlayer {
             KeyCode::Tab => {
                 let gray = 1.0 - self.background[0];
                 self.background = [gray, gray, gray, 0.0];
+                window::schedule_update();
+                return;
+            }
+            KeyCode::F3 => {
+                self.texture_border = !self.texture_border;
                 window::schedule_update();
                 return;
             }
@@ -167,6 +186,7 @@ impl Drop for SpritePlayer {
     fn drop(&mut self) {
         self.cache.clear(self.graphics.as_mut());
         self.label.delete(self.graphics.as_mut());
+        self.lines.delete(self.graphics.as_mut());
         self.quad.delete(self.graphics.as_mut());
     }
 }
