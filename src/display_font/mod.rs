@@ -5,6 +5,7 @@ use race_n_chase::font::{Font, FontParser};
 use crate::{
     assets::Assets,
     font_renderer::FontRenderer,
+    geometry::Size,
     textured_quad::TexturedQuad,
     window::{viewer_config, HEIGHT, WIDTH},
 };
@@ -43,8 +44,11 @@ impl EventHandler for DisplayFont {
         let graphics = self.graphics.as_mut();
         graphics.begin_default_pass(PassAction::clear_color(0.0, 0.0, 0.0, 1.0));
         self.quad.apply_pipeline(graphics);
-        self.label
-            .draw(graphics, &self.quad, [WIDTH as f32, HEIGHT as f32], 50.0);
+        let viewport = Size {
+            width: WIDTH as f32,
+            height: HEIGHT as f32,
+        };
+        self.label.draw(graphics, &self.quad, viewport, 50.0);
         graphics.end_render_pass();
         graphics.commit_frame();
     }

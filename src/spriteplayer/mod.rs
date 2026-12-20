@@ -11,8 +11,13 @@ mod line;
 
 use self::line::Lines;
 use crate::{
-    assets::Assets, font_renderer::FontRenderer, sprite_cache::SpriteCache,
-    textured_quad::TexturedQuad, window::viewer_config,
+    assets::Assets,
+    color::Color,
+    font_renderer::FontRenderer,
+    geometry::{Rect, Size},
+    sprite_cache::SpriteCache,
+    textured_quad::TexturedQuad,
+    window::viewer_config,
 };
 
 const INITIAL_CAMERA_HEIGHT: f32 = 5.0;
@@ -24,10 +29,10 @@ const FAR_PLANE: f32 = 250.0;
 const PIXELS_PER_WORLD_UNIT: f32 = 64.0;
 /// OpenGTA's pedestrian box: `OBox` halves the `{0.5, 0.5, 0.5}` it is given.
 const PED_EXTENT: [f32; 3] = [0.25, 0.25, 0.25];
-const TEXTURE_BORDER_COLOR: [f32; 4] = [202.0 / 255.0, 31.0 / 255.0, 123.0 / 255.0, 1.0];
+const TEXTURE_BORDER_COLOR: Color = Color::from_rgb8(202, 31, 123);
 /// OpenGTA sets no colour for the bounding box, so it keeps GL's current
 /// colour, which the texture border resets to white after every use.
-const BOUNDING_BOX_COLOR: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
+const BOUNDING_BOX_COLOR: Color = Color::WHITE;
 
 pub fn run(style_filename: &str) -> MainResult {
     let (sprites, first_index, bitmap, font) = {
@@ -60,7 +65,7 @@ pub fn run(style_filename: &str) -> MainResult {
             cache,
             sprite_type: SpriteType::Ped,
             frame_offset: 0,
-            background: [1.0, 1.0, 1.0, 1.0],
+            background: Color::WHITE,
             camera_height: INITIAL_CAMERA_HEIGHT,
             bounding_box: false,
             texture_border: false,
@@ -78,7 +83,7 @@ struct SpritePlayer {
     cache: SpriteCache,
     sprite_type: SpriteType,
     frame_offset: u16,
-    background: [f32; 4],
+    background: Color,
     camera_height: f32,
     bounding_box: bool,
     texture_border: bool,
@@ -113,9 +118,14 @@ impl EventHandler for SpritePlayer {
         if width <= 0.0 || height <= 0.0 {
             return;
         }
-        let viewport = [width, height];
+        let viewport = Size { width, height };
         let graphics = self.graphics.as_mut();
-        let [red, green, blue, alpha] = self.background;
+        let Color {
+            red,
+            green,
+            blue,
+            alpha,
+        } = self.background;
         graphics.begin_default_pass(PassAction::clear_color(red, green, blue, alpha));
         self.quad.apply_pipeline(graphics);
 
@@ -127,14 +137,6 @@ impl EventHandler for SpritePlayer {
                 height / (visible_world_height * PIXELS_PER_WORLD_UNIT)
             })
         };
-        let centered = |rect_width: f32, rect_height: f32| {
-            [
-                (width - rect_width) / 2.0,
-                (height - rect_height) / 2.0,
-                rect_width,
-                rect_height,
-            ]
-        };
         let depth = self.camera_height - PED_ELEVATION;
 
         let sprite_rect = scale_at(depth).map(|scale| {
@@ -143,7 +145,11 @@ impl EventHandler for SpritePlayer {
                 .sprite_numbers
                 .reindex(self.frame_offset, self.sprite_type);
             let sprite = self.cache.get(index).expect("selected frame is loaded");
-            let rect = centered(sprite.size[0] * scale, sprite.size[1] * scale);
+            let size = Size {
+                width: sprite.size.width * scale,
+                height: sprite.size.height * scale,
+            };
+            let rect = Rect::centered(size, viewport);
             self.quad.draw(graphics, sprite.texture, viewport, rect);
             rect
         });
@@ -153,8 +159,12 @@ impl EventHandler for SpritePlayer {
             let [extent_x, extent_y, extent_z] = PED_EXTENT;
             for elevation in [0.0, extent_y] {
                 if let Some(scale) = scale_at(depth - elevation) {
-                    let size = 2.0 * PIXELS_PER_WORLD_UNIT * scale;
-                    let rect = centered(extent_x * size, extent_z * size);
+                    let pixels = 2.0 * PIXELS_PER_WORLD_UNIT * scale;
+                    let size = Size {
+                        width: extent_x * pixels,
+                        height: extent_z * pixels,
+                    };
+                    let rect = Rect::centered(size, viewport);
                     self.lines
                         .draw_rect(graphics, viewport, rect, BOUNDING_BOX_COLOR);
                 }
@@ -185,8 +195,9 @@ impl EventHandler for SpritePlayer {
                 return;
             }
             KeyCode::Tab => {
-                let gray = 1.0 - self.background[0];
-                self.background = [gray, gray, gray, 0.0];
+                // OpenGTA clears with zero alpha once Tab has been pressed.
+                let gray = 1.0 - self.background.red;
+                self.background = Color::gray(gray).with_alpha(0.0);
                 window::schedule_update();
                 return;
             }

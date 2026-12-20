@@ -3,7 +3,10 @@ use std::collections::HashMap;
 use miniquad::{RenderingBackend, TextureId};
 use race_n_chase::font::{mtext_glyph_index, Font};
 
-use crate::textured_quad::TexturedQuad;
+use crate::{
+    geometry::{Rect, Size},
+    textured_quad::TexturedQuad,
+};
 
 struct Glyph {
     texture: TextureId,
@@ -57,17 +60,13 @@ impl FontRenderer {
         &self,
         graphics: &mut dyn RenderingBackend,
         quad: &TexturedQuad,
-        viewport: [f32; 2],
+        viewport: Size,
         y: f32,
     ) {
         let height = f32::from(self.font.character_height());
         for glyph in &self.glyphs {
-            quad.draw(
-                graphics,
-                glyph.texture,
-                viewport,
-                [glyph.x, y, glyph.width, height],
-            );
+            let rect = Rect::new(glyph.x, y, glyph.width, height);
+            quad.draw(graphics, glyph.texture, viewport, rect);
         }
     }
 

@@ -7,9 +7,12 @@ use main_error::{MainError, MainResult};
 use miniquad::{FilterMode, MipmapFilterMode, RenderingBackend, TextureId};
 use race_n_chase::g24parser::{G24Sprites, SpriteBitmap};
 
+use crate::geometry::Size;
+
 pub struct SpriteTexture {
     pub texture: TextureId,
-    pub size: [f32; 2],
+    /// The sprite's size in source pixels.
+    pub size: Size,
 }
 
 impl SpriteTexture {
@@ -23,7 +26,10 @@ impl SpriteTexture {
         graphics.texture_set_filter(texture, FilterMode::Nearest, MipmapFilterMode::None);
         Self {
             texture,
-            size: [f32::from(bitmap.width), f32::from(bitmap.height)],
+            size: Size {
+                width: f32::from(bitmap.width),
+                height: f32::from(bitmap.height),
+            },
         }
     }
 }

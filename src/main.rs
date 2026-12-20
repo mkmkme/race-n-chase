@@ -1,4 +1,5 @@
 mod assets;
+mod color;
 mod display_font;
 mod dump_car;
 mod dump_g24_header;
@@ -6,6 +7,7 @@ mod font_dump;
 mod font_renderer;
 mod fxt2txt;
 mod g24_dumper;
+mod geometry;
 mod sprite_cache;
 mod spriteplayer;
 mod textured_quad;

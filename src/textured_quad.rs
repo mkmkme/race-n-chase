@@ -1,3 +1,4 @@
+use crate::geometry::{Rect, Size};
 use miniquad::{
     Backend, BlendFactor, BlendState, BlendValue, BufferId, BufferLayout, BufferSource, BufferType,
     BufferUsage, Equation, Pipeline, PipelineParams, RenderingBackend, ShaderId, ShaderMeta,
@@ -103,15 +104,10 @@ impl TexturedQuad {
         &self,
         graphics: &mut dyn RenderingBackend,
         texture: TextureId,
-        [viewport_width, viewport_height]: [f32; 2],
-        [x, y, width, height]: [f32; 4],
+        viewport: Size,
+        rect: Rect,
     ) {
-        let rect = [
-            2.0 * x / viewport_width - 1.0,
-            2.0 * y / viewport_height - 1.0,
-            2.0 * width / viewport_width,
-            2.0 * height / viewport_height,
-        ];
+        let rect = rect.to_clip_space(viewport);
         graphics.apply_bindings_from_slice(&[self.vertices], self.indices, &[texture]);
         graphics.apply_uniforms(UniformsSource::table(&rect));
         graphics.draw(0, QUAD_INDICES.len() as i32, 1);

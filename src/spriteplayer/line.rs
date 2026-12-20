@@ -4,6 +4,11 @@ use miniquad::{
     UniformDesc, UniformType, UniformsSource, VertexAttribute, VertexFormat,
 };
 
+use crate::{
+    color::Color,
+    geometry::{Rect, Size},
+};
+
 const GLSL_VERTEX: &str = include_str!("shaders/line.vert");
 const GLSL_FRAGMENT: &str = include_str!("shaders/line.frag");
 const MSL: &str = include_str!("shaders/line.metal");
@@ -76,26 +81,26 @@ impl Lines {
     pub fn draw_rect(
         &self,
         graphics: &mut dyn RenderingBackend,
-        [viewport_width, viewport_height]: [f32; 2],
-        [x, y, width, height]: [f32; 4],
-        color: [f32; 4],
+        viewport: Size,
+        Rect {
+            x,
+            y,
+            width,
+            height,
+        }: Rect,
+        color: Color,
     ) {
         graphics.apply_pipeline(&self.pipeline);
         graphics.apply_bindings_from_slice(&[self.vertices], self.indices, &[]);
-        for [x, y, width, height] in [
-            [x - 0.5, y - 0.5, width + 1.0, 1.0],
-            [x - 0.5, y + height - 0.5, width + 1.0, 1.0],
-            [x - 0.5, y - 0.5, 1.0, height + 1.0],
-            [x + width - 0.5, y - 0.5, 1.0, height + 1.0],
+        for edge in [
+            Rect::new(x - 0.5, y - 0.5, width + 1.0, 1.0),
+            Rect::new(x - 0.5, y + height - 0.5, width + 1.0, 1.0),
+            Rect::new(x - 0.5, y - 0.5, 1.0, height + 1.0),
+            Rect::new(x + width - 0.5, y - 0.5, 1.0, height + 1.0),
         ] {
             let uniforms = Uniforms {
-                rect: [
-                    2.0 * x / viewport_width - 1.0,
-                    2.0 * y / viewport_height - 1.0,
-                    2.0 * width / viewport_width,
-                    2.0 * height / viewport_height,
-                ],
-                color,
+                rect: edge.to_clip_space(viewport),
+                color: color.to_array(),
             };
             graphics.apply_uniforms(UniformsSource::table(&uniforms));
             graphics.draw(0, QUAD_INDICES.len() as i32, 1);
