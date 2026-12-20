@@ -22,7 +22,12 @@ const VERTICAL_FOV: f32 = 60.0;
 const NEAR_PLANE: f32 = 0.1;
 const FAR_PLANE: f32 = 250.0;
 const PIXELS_PER_WORLD_UNIT: f32 = 64.0;
+/// OpenGTA's pedestrian box: `OBox` halves the `{0.5, 0.5, 0.5}` it is given.
+const PED_EXTENT: [f32; 3] = [0.25, 0.25, 0.25];
 const TEXTURE_BORDER_COLOR: [f32; 4] = [202.0 / 255.0, 31.0 / 255.0, 123.0 / 255.0, 1.0];
+/// OpenGTA sets no colour for the bounding box, so it keeps GL's current
+/// colour, which the texture border resets to white after every use.
+const BOUNDING_BOX_COLOR: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 
 pub fn run(style_filename: &str) -> MainResult {
     let (sprites, first_index, bitmap, font) = {
@@ -56,6 +61,7 @@ pub fn run(style_filename: &str) -> MainResult {
             frame_offset: 0,
             background: [1.0, 1.0, 1.0, 1.0],
             camera_height: INITIAL_CAMERA_HEIGHT,
+            bounding_box: false,
             texture_border: false,
             label,
         })
@@ -72,6 +78,7 @@ struct SpritePlayer {
     frame_offset: u16,
     background: [f32; 4],
     camera_height: f32,
+    bounding_box: bool,
     texture_border: bool,
     label: FontRenderer,
 }
@@ -109,33 +116,53 @@ impl EventHandler for SpritePlayer {
         graphics.begin_default_pass(PassAction::clear_color(red, green, blue, alpha));
         self.quad.apply_pipeline(graphics);
 
-        // The top-down sprite quad sits at a single depth, so perspective
-        // reduces to a uniform scale and the clip planes apply to the whole quad.
+        // The camera looks straight down, so each horizontal plane reduces to
+        // a uniform scale, and the clip planes apply to a whole plane at once.
+        let scale_at = |depth: f32| {
+            (NEAR_PLANE..=FAR_PLANE).contains(&depth).then(|| {
+                let visible_world_height = 2.0 * depth * (VERTICAL_FOV.to_radians() / 2.0).tan();
+                height / (visible_world_height * PIXELS_PER_WORLD_UNIT)
+            })
+        };
+        let centered = |rect_width: f32, rect_height: f32| {
+            [
+                (width - rect_width) / 2.0,
+                (height - rect_height) / 2.0,
+                rect_width,
+                rect_height,
+            ]
+        };
         let depth = self.camera_height - PED_ELEVATION;
-        if (NEAR_PLANE..=FAR_PLANE).contains(&depth) {
-            let visible_world_height = 2.0 * depth * (VERTICAL_FOV.to_radians() / 2.0).tan();
-            let scale = height / (visible_world_height * PIXELS_PER_WORLD_UNIT);
+
+        let sprite_rect = scale_at(depth).map(|scale| {
             let index = self
                 .sprites
                 .sprite_numbers
                 .reindex(self.frame_offset, SpriteType::Ped);
             let sprite = self.cache.get(index).expect("selected frame is loaded");
-            let sprite_width = sprite.size[0] * scale;
-            let sprite_height = sprite.size[1] * scale;
-            let rect = [
-                (width - sprite_width) / 2.0,
-                (height - sprite_height) / 2.0,
-                sprite_width,
-                sprite_height,
-            ];
+            let rect = centered(sprite.size[0] * scale, sprite.size[1] * scale);
             self.quad.draw(graphics, sprite.texture, viewport, rect);
-            if self.texture_border {
-                self.lines
-                    .draw_rect(graphics, viewport, rect, TEXTURE_BORDER_COLOR);
-                self.quad.apply_pipeline(graphics);
+            rect
+        });
+        if self.bounding_box {
+            // The bottom rectangle lies in the sprite's plane, the top one
+            // the box's height above it.
+            let [extent_x, extent_y, extent_z] = PED_EXTENT;
+            for elevation in [0.0, extent_y] {
+                if let Some(scale) = scale_at(depth - elevation) {
+                    let size = 2.0 * PIXELS_PER_WORLD_UNIT * scale;
+                    let rect = centered(extent_x * size, extent_z * size);
+                    self.lines
+                        .draw_rect(graphics, viewport, rect, BOUNDING_BOX_COLOR);
+                }
             }
         }
+        if let Some(rect) = sprite_rect.filter(|_| self.texture_border) {
+            self.lines
+                .draw_rect(graphics, viewport, rect, TEXTURE_BORDER_COLOR);
+        }
 
+        self.quad.apply_pipeline(graphics);
         self.label.draw(graphics, &self.quad, viewport, 10.0);
         graphics.end_render_pass();
         graphics.commit_frame();
@@ -155,6 +182,11 @@ impl EventHandler for SpritePlayer {
             KeyCode::Tab => {
                 let gray = 1.0 - self.background[0];
                 self.background = [gray, gray, gray, 0.0];
+                window::schedule_update();
+                return;
+            }
+            KeyCode::F2 => {
+                self.bounding_box = !self.bounding_box;
                 window::schedule_update();
                 return;
             }
