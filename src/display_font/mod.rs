@@ -5,12 +5,13 @@ use race_n_chase::font::{Font, FontParser};
 use crate::{
     assets::Assets,
     font_renderer::FontRenderer,
-    geometry::Size,
+    geometry::{Point, Size},
     textured_quad::TexturedQuad,
     window::{viewer_config, HEIGHT, WIDTH},
 };
 
 const TEXT: &str = "HELLO 1234567890 Hello !";
+const TEXT_POSITION: Point = Point::new(5.0, 50.0);
 
 pub fn run() -> MainResult {
     let font = {
@@ -21,7 +22,7 @@ pub fn run() -> MainResult {
     miniquad::start(viewer_config("Display Font"), move || {
         let mut graphics = window::new_rendering_backend();
         let quad = TexturedQuad::new(graphics.as_mut());
-        let label = FontRenderer::new(graphics.as_mut(), font, TEXT, 5.0);
+        let label = FontRenderer::new(graphics.as_mut(), font, TEXT);
         Box::new(DisplayFont {
             graphics,
             quad,
@@ -47,7 +48,8 @@ impl EventHandler for DisplayFont {
             width: WIDTH as f32,
             height: HEIGHT as f32,
         };
-        self.label.draw(graphics, &self.quad, viewport, 50.0);
+        self.label
+            .draw(graphics, &self.quad, viewport, TEXT_POSITION);
         graphics.end_render_pass();
         graphics.commit_frame();
     }

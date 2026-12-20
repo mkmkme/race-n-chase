@@ -14,7 +14,7 @@ use crate::{
     assets::Assets,
     color::Color,
     font_renderer::FontRenderer,
-    geometry::{Rect, Size},
+    geometry::{Point, Rect, Size},
     sprite_cache::SpriteCache,
     textured_quad::TexturedQuad,
     window::viewer_config,
@@ -33,6 +33,8 @@ const TEXTURE_BORDER_COLOR: Color = Color::from_rgb8(202, 31, 123);
 /// OpenGTA sets no colour for the bounding box, so it keeps GL's current
 /// colour, which the texture border resets to white after every use.
 const BOUNDING_BOX_COLOR: Color = Color::WHITE;
+/// OpenGTA translates to (10, 10) before drawing the label.
+const LABEL_POSITION: Point = Point::new(10.0, 10.0);
 
 pub fn run(style_filename: &str) -> MainResult {
     let (sprites, first_index, bitmap, font) = {
@@ -56,7 +58,7 @@ pub fn run(style_filename: &str) -> MainResult {
         let quad = TexturedQuad::new(graphics.as_mut());
         let lines = Lines::new(graphics.as_mut());
         let cache = SpriteCache::new(graphics.as_mut(), first_index, &bitmap);
-        let label = FontRenderer::new(graphics.as_mut(), font, "ped offset 0", 10.0);
+        let label = FontRenderer::new(graphics.as_mut(), font, &label_text(SpriteType::Ped, 0));
         Box::new(SpritePlayer {
             graphics,
             quad,
@@ -73,6 +75,10 @@ pub fn run(style_filename: &str) -> MainResult {
         })
     });
     Ok(())
+}
+
+fn label_text(sprite_type: SpriteType, offset: u16) -> String {
+    format!("{} offset {offset}", sprite_type.name())
 }
 
 struct SpritePlayer {
@@ -96,11 +102,8 @@ impl SpritePlayer {
         self.cache
             .load(self.graphics.as_mut(), &self.sprites, index)?;
 
-        self.label.set_text(
-            self.graphics.as_mut(),
-            &format!("{} offset {offset}", sprite_type.name()),
-            10.0,
-        );
+        self.label
+            .set_text(self.graphics.as_mut(), &label_text(sprite_type, offset));
         self.sprite_type = sprite_type;
         self.frame_offset = offset;
         window::schedule_update();
@@ -174,7 +177,8 @@ impl EventHandler for SpritePlayer {
                 .draw_rect(graphics, viewport, rect, TEXTURE_BORDER_COLOR);
         }
 
-        self.label.draw(graphics, &self.quad, viewport, 10.0);
+        self.label
+            .draw(graphics, &self.quad, viewport, LABEL_POSITION);
         graphics.end_render_pass();
         graphics.commit_frame();
     }

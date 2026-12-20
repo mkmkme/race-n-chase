@@ -1,3 +1,16 @@
+/// A position in window points, measured from the bottom-left corner.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Point {
+    pub x: f32,
+    pub y: f32,
+}
+
+impl Point {
+    pub const fn new(x: f32, y: f32) -> Self {
+        Self { x, y }
+    }
+}
+
 /// A width and height in window points.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Size {
