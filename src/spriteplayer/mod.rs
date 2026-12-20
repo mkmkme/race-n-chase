@@ -12,9 +12,12 @@ use crate::{
     textured_quad::TexturedQuad, window::viewer_config,
 };
 
-const CAMERA_HEIGHT: f32 = 5.0;
+const INITIAL_CAMERA_HEIGHT: f32 = 5.0;
+const ZOOM_STEP: f32 = 0.5;
 const PED_ELEVATION: f32 = 0.01;
 const VERTICAL_FOV: f32 = 60.0;
+const NEAR_PLANE: f32 = 0.1;
+const FAR_PLANE: f32 = 250.0;
 const PIXELS_PER_WORLD_UNIT: f32 = 64.0;
 
 pub fn run(style_filename: &str) -> MainResult {
@@ -46,6 +49,7 @@ pub fn run(style_filename: &str) -> MainResult {
             cache,
             frame_offset: 0,
             background: [1.0, 1.0, 1.0, 1.0],
+            camera_height: INITIAL_CAMERA_HEIGHT,
             label,
         })
     });
@@ -59,6 +63,7 @@ struct SpritePlayer {
     cache: SpriteCache,
     frame_offset: u16,
     background: [f32; 4],
+    camera_height: f32,
     label: FontRenderer,
 }
 
@@ -90,30 +95,33 @@ impl EventHandler for SpritePlayer {
             return;
         }
         let viewport = [width, height];
-        // The initial camera looks straight down at the sprite. Its quad sits
-        // at one depth, so perspective reduces to a uniform scale on screen.
-        let visible_world_height =
-            2.0 * (CAMERA_HEIGHT - PED_ELEVATION) * (VERTICAL_FOV.to_radians() / 2.0).tan();
-        let scale = height / (visible_world_height * PIXELS_PER_WORLD_UNIT);
-        let index = self
-            .sprites
-            .sprite_numbers
-            .reindex(self.frame_offset, SpriteType::Ped);
-        let sprite = self.cache.get(index).expect("selected frame is loaded");
-        let sprite_width = sprite.size[0] * scale;
-        let sprite_height = sprite.size[1] * scale;
-        let rect = [
-            (width - sprite_width) / 2.0,
-            (height - sprite_height) / 2.0,
-            sprite_width,
-            sprite_height,
-        ];
-
         let graphics = self.graphics.as_mut();
         let [red, green, blue, alpha] = self.background;
         graphics.begin_default_pass(PassAction::clear_color(red, green, blue, alpha));
         self.quad.apply_pipeline(graphics);
-        self.quad.draw(graphics, sprite.texture, viewport, rect);
+
+        // The top-down sprite quad sits at a single depth, so perspective
+        // reduces to a uniform scale and the clip planes apply to the whole quad.
+        let depth = self.camera_height - PED_ELEVATION;
+        if (NEAR_PLANE..=FAR_PLANE).contains(&depth) {
+            let visible_world_height = 2.0 * depth * (VERTICAL_FOV.to_radians() / 2.0).tan();
+            let scale = height / (visible_world_height * PIXELS_PER_WORLD_UNIT);
+            let index = self
+                .sprites
+                .sprite_numbers
+                .reindex(self.frame_offset, SpriteType::Ped);
+            let sprite = self.cache.get(index).expect("selected frame is loaded");
+            let sprite_width = sprite.size[0] * scale;
+            let sprite_height = sprite.size[1] * scale;
+            let rect = [
+                (width - sprite_width) / 2.0,
+                (height - sprite_height) / 2.0,
+                sprite_width,
+                sprite_height,
+            ];
+            self.quad.draw(graphics, sprite.texture, viewport, rect);
+        }
+
         self.label.draw(graphics, &self.quad, viewport, 10.0);
         graphics.end_render_pass();
         graphics.commit_frame();
@@ -133,6 +141,15 @@ impl EventHandler for SpritePlayer {
             KeyCode::Tab => {
                 let gray = 1.0 - self.background[0];
                 self.background = [gray, gray, gray, 0.0];
+                window::schedule_update();
+                return;
+            }
+            KeyCode::Equal | KeyCode::Minus => {
+                if key == KeyCode::Equal {
+                    self.camera_height -= ZOOM_STEP;
+                } else {
+                    self.camera_height += ZOOM_STEP;
+                }
                 window::schedule_update();
                 return;
             }
