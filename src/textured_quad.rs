@@ -7,9 +7,9 @@ use miniquad::{
 };
 
 const QUAD_INDICES: [u16; 6] = [0, 1, 2, 0, 2, 3];
-const GLSL_VERTEX: &str = include_str!("shaders/font.vert");
-const GLSL_FRAGMENT: &str = include_str!("shaders/font.frag");
-const MSL: &str = include_str!("shaders/font.metal");
+const GLSL_VERTEX: &str = include_str!("shaders/textured_quad.vert");
+const GLSL_FRAGMENT: &str = include_str!("shaders/textured_quad.frag");
+const MSL: &str = include_str!("shaders/textured_quad.metal");
 
 #[repr(C)]
 struct Vertex {
@@ -37,7 +37,7 @@ impl TexturedQuad {
             .new_shader(
                 source,
                 ShaderMeta {
-                    images: vec!["glyph".to_owned()],
+                    images: vec!["quad_texture".to_owned()],
                     uniforms: UniformBlockLayout {
                         uniforms: vec![UniformDesc::new("rect", UniformType::Float4)],
                     },
@@ -96,10 +96,6 @@ impl TexturedQuad {
         }
     }
 
-    pub fn apply_pipeline(&self, graphics: &mut dyn RenderingBackend) {
-        graphics.apply_pipeline(&self.pipeline);
-    }
-
     pub fn draw(
         &self,
         graphics: &mut dyn RenderingBackend,
@@ -108,6 +104,7 @@ impl TexturedQuad {
         rect: Rect,
     ) {
         let rect = rect.to_clip_space(viewport);
+        graphics.apply_pipeline(&self.pipeline);
         graphics.apply_bindings_from_slice(&[self.vertices], self.indices, &[texture]);
         graphics.apply_uniforms(UniformsSource::table(&rect));
         graphics.draw(0, QUAD_INDICES.len() as i32, 1);

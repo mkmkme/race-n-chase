@@ -43,7 +43,6 @@ impl EventHandler for DisplayFont {
     fn draw(&mut self) {
         let graphics = self.graphics.as_mut();
         graphics.begin_default_pass(PassAction::clear_color(0.0, 0.0, 0.0, 1.0));
-        self.quad.apply_pipeline(graphics);
         let viewport = Size {
             width: WIDTH as f32,
             height: HEIGHT as f32,

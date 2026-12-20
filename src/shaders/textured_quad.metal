@@ -16,7 +16,7 @@ vertex Varyings vertexShader(Vertex input [[stage_in]], constant float4& rect [[
 }
 
 fragment float4 fragmentShader(Varyings input [[stage_in]],
-                               texture2d<float> glyph [[texture(0)]],
-                               sampler glyph_sampler [[sampler(0)]]) {
-    return glyph.sample(glyph_sampler, input.uv);
+                               texture2d<float> quad_texture [[texture(0)]],
+                               sampler quad_sampler [[sampler(0)]]) {
+    return quad_texture.sample(quad_sampler, input.uv);
 }

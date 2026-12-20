@@ -127,7 +127,6 @@ impl EventHandler for SpritePlayer {
             alpha,
         } = self.background;
         graphics.begin_default_pass(PassAction::clear_color(red, green, blue, alpha));
-        self.quad.apply_pipeline(graphics);
 
         // The camera looks straight down, so each horizontal plane reduces to
         // a uniform scale, and the clip planes apply to a whole plane at once.
@@ -175,7 +174,6 @@ impl EventHandler for SpritePlayer {
                 .draw_rect(graphics, viewport, rect, TEXTURE_BORDER_COLOR);
         }
 
-        self.quad.apply_pipeline(graphics);
         self.label.draw(graphics, &self.quad, viewport, 10.0);
         graphics.end_render_pass();
         graphics.commit_frame();
