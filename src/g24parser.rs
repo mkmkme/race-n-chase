@@ -44,6 +44,59 @@ pub enum SpriteType {
     Ferry,
 }
 
+impl SpriteType {
+    pub const ALL: [SpriteType; SPRITE_TYPE_COUNT] = [
+        SpriteType::Arrow,
+        SpriteType::Digits,
+        SpriteType::Boat,
+        SpriteType::Box,
+        SpriteType::Bus,
+        SpriteType::Car,
+        SpriteType::Object,
+        SpriteType::Ped,
+        SpriteType::Speedo,
+        SpriteType::Tank,
+        SpriteType::TrafficLights,
+        SpriteType::Train,
+        SpriteType::TrDoors,
+        SpriteType::Bike,
+        SpriteType::Tram,
+        SpriteType::WBus,
+        SpriteType::WCar,
+        SpriteType::Ex,
+        SpriteType::TumCar,
+        SpriteType::TumTruck,
+        SpriteType::Ferry,
+    ];
+
+    /// The category name OpenGTA shows in its labels.
+    pub fn name(self) -> &'static str {
+        match self {
+            SpriteType::Arrow => "arrow",
+            SpriteType::Digits => "digits",
+            SpriteType::Boat => "boat",
+            SpriteType::Box => "box",
+            SpriteType::Bus => "bus",
+            SpriteType::Car => "car",
+            SpriteType::Object => "object",
+            SpriteType::Ped => "ped",
+            SpriteType::Speedo => "speedo",
+            SpriteType::Tank => "tank",
+            SpriteType::TrafficLights => "traffic_lights",
+            SpriteType::Train => "train",
+            SpriteType::TrDoors => "trdoors",
+            SpriteType::Bike => "bike",
+            SpriteType::Tram => "tram",
+            SpriteType::WBus => "wbus",
+            SpriteType::WCar => "wcar",
+            SpriteType::Ex => "ex",
+            SpriteType::TumCar => "tumcar",
+            SpriteType::TumTruck => "tumtruck",
+            SpriteType::Ferry => "ferry",
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct SpriteNumbers([u16; SPRITE_TYPE_COUNT]);
 

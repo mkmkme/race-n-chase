@@ -58,6 +58,7 @@ pub fn run(style_filename: &str) -> MainResult {
             lines,
             sprites,
             cache,
+            sprite_type: SpriteType::Ped,
             frame_offset: 0,
             background: [1.0, 1.0, 1.0, 1.0],
             camera_height: INITIAL_CAMERA_HEIGHT,
@@ -75,6 +76,7 @@ struct SpritePlayer {
     lines: Lines,
     sprites: G24Sprites,
     cache: SpriteCache,
+    sprite_type: SpriteType,
     frame_offset: u16,
     background: [f32; 4],
     camera_height: f32,
@@ -84,16 +86,17 @@ struct SpritePlayer {
 }
 
 impl SpritePlayer {
-    fn select_frame(&mut self, offset: u16) -> MainResult {
-        let index = self.sprites.sprite_numbers.reindex(offset, SpriteType::Ped);
+    fn select_frame(&mut self, sprite_type: SpriteType, offset: u16) -> MainResult {
+        let index = self.sprites.sprite_numbers.reindex(offset, sprite_type);
         self.cache
             .load(self.graphics.as_mut(), &self.sprites, index)?;
 
         self.label.set_text(
             self.graphics.as_mut(),
-            &format!("ped offset {offset}"),
+            &format!("{} offset {offset}", sprite_type.name()),
             10.0,
         );
+        self.sprite_type = sprite_type;
         self.frame_offset = offset;
         window::schedule_update();
         Ok(())
@@ -138,7 +141,7 @@ impl EventHandler for SpritePlayer {
             let index = self
                 .sprites
                 .sprite_numbers
-                .reindex(self.frame_offset, SpriteType::Ped);
+                .reindex(self.frame_offset, self.sprite_type);
             let sprite = self.cache.get(index).expect("selected frame is loaded");
             let rect = centered(sprite.size[0] * scale, sprite.size[1] * scale);
             self.quad.draw(graphics, sprite.texture, viewport, rect);
@@ -173,8 +176,10 @@ impl EventHandler for SpritePlayer {
     }
 
     fn key_down_event(&mut self, key: KeyCode, _modifiers: KeyMods, _repeat: bool) {
-        let count = self.sprites.sprite_numbers.count_by_type(SpriteType::Ped);
-        let offset = match key {
+        let numbers = &self.sprites.sprite_numbers;
+        let count = numbers.count_by_type(self.sprite_type);
+        let current = self.sprite_type as usize;
+        let (sprite_type, offset) = match key {
             KeyCode::Escape => {
                 window::quit();
                 return;
@@ -204,11 +209,29 @@ impl EventHandler for SpritePlayer {
                 window::schedule_update();
                 return;
             }
-            KeyCode::Comma if self.frame_offset > 0 => self.frame_offset - 1,
-            KeyCode::Period if self.frame_offset + 1 < count => self.frame_offset + 1,
+            KeyCode::Comma if self.frame_offset > 0 => (self.sprite_type, self.frame_offset - 1),
+            KeyCode::Period if self.frame_offset + 1 < count => {
+                (self.sprite_type, self.frame_offset + 1)
+            }
+            // Both keys skip empty categories and stay put at either end of
+            // the list; either way they return to the first frame. OpenGTA
+            // would loop forever on `n` if the first category were empty.
+            KeyCode::N => {
+                let previous = SpriteType::ALL[..current]
+                    .iter()
+                    .rev()
+                    .find(|&&sprite_type| numbers.count_by_type(sprite_type) > 0);
+                (*previous.unwrap_or(&self.sprite_type), 0)
+            }
+            KeyCode::M => {
+                let next = SpriteType::ALL[current + 1..]
+                    .iter()
+                    .find(|&&sprite_type| numbers.count_by_type(sprite_type) > 0);
+                (*next.unwrap_or(&self.sprite_type), 0)
+            }
             _ => return,
         };
-        if let Err(error) = self.select_frame(offset) {
+        if let Err(error) = self.select_frame(sprite_type, offset) {
             error!("{error:?}");
         }
     }
