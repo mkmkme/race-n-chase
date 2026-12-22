@@ -1,14 +1,21 @@
 use glam::Vec3;
 use main_error::MainResult;
-use miniquad::{window, EventHandler, KeyCode, KeyMods, PassAction, RenderingBackend};
-use race_n_chase::{map::parse_map, style::parse_style};
+use miniquad::{date, window, EventHandler, KeyCode, KeyMods, PassAction, RenderingBackend};
+use race_n_chase::{
+    map::{parse_map, Map},
+    style::parse_style,
+};
 
 mod camera;
 mod city;
 mod city_mesh;
 mod tile_atlas;
 
-use self::{camera::TopDownCamera, city::City, tile_atlas::TileAtlas};
+use self::{
+    camera::{Camera, Flight, View},
+    city::City,
+    tile_atlas::TileAtlas,
+};
 use crate::{
     assets::Assets,
     window::{viewer_config, viewport, ResizeRedraw},
@@ -17,9 +24,13 @@ use crate::{
 /// The cities of the game, as their map files are named.
 pub const CITIES: [&str; 3] = ["NYC", "SANB", "MIAMI"];
 const INITIAL_POSITION: Vec3 = Vec3::new(12.0, 12.0, 20.0);
+/// How long the first frame of a movement is taken to be, in seconds.
+const FIRST_FRAME_TIME: f64 = 1.0 / 60.0;
+/// Longer frames, in seconds, slow the camera down rather than make it jump.
+const LONGEST_FRAME_TIME: f64 = 0.1;
 
 pub fn run(city: &str) -> MainResult {
-    let (atlas, pieces) = {
+    let (map, atlas, pieces) = {
         let mut assets = Assets::new()?;
         let map_filename = format!("{city}.CMP");
         info!("loading map: {map_filename}");
@@ -29,7 +40,7 @@ pub fn run(city: &str) -> MainResult {
         let style = parse_style(assets.open(&style_filename)?)?;
         let atlas = TileAtlas::new(&style)?;
         let pieces = city_mesh::build(&map, &atlas)?;
-        (atlas, pieces)
+        (map, atlas, pieces)
     };
 
     miniquad::start(viewer_config("Viewer"), move || {
@@ -38,9 +49,9 @@ pub fn run(city: &str) -> MainResult {
         Box::new(Viewer {
             graphics,
             city,
-            camera: TopDownCamera {
-                position: INITIAL_POSITION,
-            },
+            map,
+            camera: Camera::new(INITIAL_POSITION),
+            last_moved: None,
             resize_redraw: ResizeRedraw::default(),
         })
     });
@@ -50,12 +61,34 @@ pub fn run(city: &str) -> MainResult {
 struct Viewer {
     graphics: Box<dyn RenderingBackend>,
     city: City,
-    camera: TopDownCamera,
+    map: Map,
+    camera: Camera,
+    /// When the camera last moved by itself, unless it has come to rest.
+    last_moved: Option<f64>,
     resize_redraw: ResizeRedraw,
 }
 
+impl Viewer {
+    fn set_view(&mut self, view: View) {
+        self.camera.view = view;
+        window::set_cursor_grab(view == View::Free);
+    }
+}
+
 impl EventHandler for Viewer {
-    fn update(&mut self) {}
+    fn update(&mut self) {
+        let now = date::now();
+        let elapsed = self
+            .last_moved
+            .map_or(FIRST_FRAME_TIME, |last_moved| now - last_moved)
+            .clamp(0.0, LONGEST_FRAME_TIME);
+        let moved = self.camera.advance(elapsed as f32, &self.map);
+        self.last_moved = moved.then_some(now);
+        if moved {
+            // The event loop blocks, so keep it running while moving.
+            window::schedule_update();
+        }
+    }
 
     fn draw(&mut self) {
         let Some(viewport) = viewport() else {
@@ -76,22 +109,51 @@ impl EventHandler for Viewer {
         self.resize_redraw.window_resized();
     }
 
-    fn key_down_event(&mut self, key: KeyCode, _modifiers: KeyMods, _repeat: bool) {
-        let step = match key {
+    fn key_down_event(&mut self, key: KeyCode, _modifiers: KeyMods, repeat: bool) {
+        match key {
             KeyCode::Escape => {
                 window::quit();
                 return;
             }
-            KeyCode::Left => Vec3::NEG_X,
-            KeyCode::Right => Vec3::X,
-            KeyCode::Up => Vec3::NEG_Z,
-            KeyCode::Down => Vec3::Z,
-            KeyCode::Equal => Vec3::Y,
-            KeyCode::Minus => Vec3::NEG_Y,
+            KeyCode::Left => self.camera.position += Vec3::NEG_X,
+            KeyCode::Right => self.camera.position += Vec3::X,
+            KeyCode::Up => self.camera.position += Vec3::NEG_Z,
+            KeyCode::Down => self.camera.position += Vec3::Z,
+            KeyCode::Equal => self.camera.position += Vec3::Y,
+            KeyCode::Minus => self.camera.position += Vec3::NEG_Y,
+            KeyCode::X => self.set_view(View::Free),
+            KeyCode::Z => self.set_view(View::TopDown),
+            KeyCode::W => self.camera.flight = Some(Flight::Forwards),
+            KeyCode::S => self.camera.flight = Some(Flight::Backwards),
+            KeyCode::R if !repeat => self.camera.orbiting = !self.camera.orbiting,
+            KeyCode::G if !repeat => self.camera.gravity = !self.camera.gravity,
             _ => return,
-        };
-        self.camera.position += step;
+        }
         window::schedule_update();
+    }
+
+    fn key_up_event(&mut self, key: KeyCode, _modifiers: KeyMods) {
+        if matches!(key, KeyCode::W | KeyCode::S) {
+            self.camera.flight = None;
+        }
+    }
+
+    fn raw_mouse_motion(&mut self, right: f32, down: f32) {
+        if self.camera.view == View::Free {
+            self.camera.turn(right, down);
+            window::schedule_update();
+        }
+    }
+
+    // On macOS, Miniquad sends these two when the window loses and gains the
+    // focus. Another window gets the mouse then, and the release of any key.
+    fn window_minimized_event(&mut self) {
+        self.camera.flight = None;
+        window::set_cursor_grab(false);
+    }
+
+    fn window_restored_event(&mut self) {
+        window::set_cursor_grab(self.camera.view == View::Free);
     }
 }
 
