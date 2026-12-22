@@ -16,6 +16,7 @@ mod city_assets;
 mod city_map;
 mod city_mesh;
 mod crowd;
+mod explosion;
 mod hud;
 mod keys;
 mod objects;
@@ -40,6 +41,7 @@ use self::{
     city::City,
     city_assets::CityAssets,
     crowd::Crowd,
+    explosion::{Explosion, ExplosionPainter},
     hud::Hud,
     objects::{Objects, WHOLE_ATLAS},
     overlay::{Overlay, OverlayPainter, ARROWS, FILLS, OUTLINES},
@@ -64,6 +66,8 @@ const INITIAL_POSITION: Vec3 = Vec3::new(12.0, 12.0, 20.0);
 const OVERVIEW_POSITION: Vec3 = Vec3::new(128.0, 230.0, 128.0);
 /// How far a dead body reaches from its middle at most, in blocks.
 const BODY_RADIUS: f32 = 0.5;
+/// How far an explosion is above the pedestrian, in blocks, as in OpenGTA.
+const EXPLOSION_ELEVATION: f32 = 0.2;
 /// How far the camera is above the pedestrian, in blocks, as in OpenGTA.
 const HEIGHT_ABOVE_PEDESTRIAN: f32 = 5.0;
 /// How long the first frame of a movement is taken to be, in seconds.
@@ -99,6 +103,7 @@ pub fn run(city: &str) -> MainResult {
         let pedestrian_painter =
             PedestrianPainter::new(graphics.as_mut(), assets.pedestrian_sprites);
         let blood_painter = BloodPainter::new(graphics.as_mut(), assets.blood_sprites);
+        let explosion_painter = ExplosionPainter::new(graphics.as_mut(), assets.explosion_sprites);
         let bullet_painter = OverlayPainter::new(graphics.as_mut(), &FILLS);
         let bullet_shape = Overlay::shown(graphics.as_mut(), vec![Bullet::shape()], Bullet::COLOR);
         let outline_painter = OverlayPainter::new(graphics.as_mut(), &OUTLINES);
@@ -126,6 +131,8 @@ pub fn run(city: &str) -> MainResult {
             bullet_painter,
             bullet_shape,
             bullets: Vec::new(),
+            explosion_painter,
+            explosions: Vec::new(),
             outline_painter,
             arrow_painter,
             road_arrows,
@@ -174,6 +181,8 @@ struct Viewer {
     bullet_painter: OverlayPainter,
     bullet_shape: Overlay,
     bullets: Vec<Bullet>,
+    explosion_painter: ExplosionPainter,
+    explosions: Vec<Explosion>,
     outline_painter: OverlayPainter,
     arrow_painter: OverlayPainter,
     road_arrows: Overlay,
@@ -233,6 +242,16 @@ impl Viewer {
         self.bystanders.push(bystander);
     }
 
+    /// Set off an explosion where the pedestrian is. As in OpenGTA, it hurts nobody.
+    fn explode(&mut self) {
+        let Some(pedestrian) = &self.pedestrian else {
+            warn!("cannot set off an explosion: place a pedestrian with F4 first");
+            return;
+        };
+        let position = pedestrian.position + Vec3::Y * EXPLOSION_ELEVATION;
+        self.explosions.push(Explosion::new(position));
+    }
+
     /// Somebody in random clothes.
     fn pedestrian_below(&self, position: Vec3) -> Pedestrian {
         let outfit = random_below(self.pedestrian_painter.outfit_count());
@@ -251,6 +270,8 @@ impl Viewer {
                 }
             }
         });
+        self.explosions
+            .retain_mut(|explosion| explosion.advance(seconds));
         let mut moved = false;
         for bystander in &mut self.bystanders {
             moved |= bystander.advance(seconds, &self.map, &self.parked_cars);
@@ -271,7 +292,7 @@ impl Viewer {
             });
         }
         moved |= self.grow_crowd(seconds);
-        moved || !self.bullets.is_empty()
+        moved || !self.bullets.is_empty() || !self.explosions.is_empty()
     }
 
     /// Let somebody else come after a while if there are a few already. Returns
@@ -351,6 +372,10 @@ impl Viewer {
             let transform = view_projection * bullet.transform();
             self.bullet_painter
                 .draw(graphics, transform, &self.bullet_shape);
+        }
+        for explosion in &self.explosions {
+            self.explosion_painter
+                .draw(graphics, view_projection, explosion);
         }
         self.arrow_painter
             .draw(graphics, view_projection, &self.road_arrows);
@@ -444,6 +469,7 @@ impl EventHandler for Viewer {
             KeyCode::F3 if !repeat => self.texture_borders.toggle(self.graphics.as_mut()),
             KeyCode::F4 if !repeat => self.toggle_pedestrian(),
             KeyCode::F5 if !repeat => self.road_arrows.toggle(self.graphics.as_mut()),
+            KeyCode::F7 if !repeat => self.explode(),
             KeyCode::F8 if !repeat => self.add_bystander(),
             KeyCode::F9 if !repeat => self.city.shows_tiles = !self.city.shows_tiles,
             KeyCode::F10 if !repeat => self.city.shows_edges = !self.city.shows_edges,
@@ -517,6 +543,7 @@ impl Drop for Viewer {
         self.city.delete(self.graphics.as_mut());
         self.objects.delete(self.graphics.as_mut());
         self.pedestrian_painter.delete(self.graphics.as_mut());
+        self.explosion_painter.delete(self.graphics.as_mut());
         self.blood_painter.delete(self.graphics.as_mut());
         self.bounding_boxes.delete(self.graphics.as_mut());
         self.texture_borders.delete(self.graphics.as_mut());
