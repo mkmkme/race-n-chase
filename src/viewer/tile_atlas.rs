@@ -1,21 +1,31 @@
 use race_n_chase::{
-    style::{Style, StyleError},
+    style::{Palette, Style, StyleError, TileBitmap, COLORS_PER_PALETTE},
     tiles::{Tile, TileKind, REMAPS_PER_TILE, TILE_SIDE},
 };
 
 const COLUMNS: usize = 32;
-const TILE_ROW_BYTES: usize = TILE_SIDE * 4;
+/// The width and height of a tile in texels. Miniquad's Metal backend has no textures
+/// with one byte per pixel, so each channel of a texel is a pixel, from left to right.
+pub const TEXELS_PER_TILE: [usize; 2] = [TILE_SIDE / 4, TILE_SIDE];
 /// Maps number the tiles of each kind with a byte.
 const MAX_TILES: usize = 256;
 
+/// Which palette belongs to the tile at a column and row.
+pub fn palette_index([column, row]: [usize; 2]) -> usize {
+    row * COLUMNS + column
+}
+
 /// One picture with every tile that blocks use, so that a whole city can be
-/// drawn without changing textures. Lids are there once for each remap.
+/// drawn without changing textures. Lids are there once for each remap. The pixels
+/// are colour indices, and each tile has its own palette.
 pub struct TileAtlas {
     side_count: usize,
     lid_count: usize,
     rows: usize,
-    /// RGBA pixels in top-to-bottom row order.
+    /// Colour indices in top-to-bottom row order.
     pixels: Vec<u8>,
+    /// For each tile, row by row.
+    palettes: Vec<Palette>,
 }
 
 impl TileAtlas {
@@ -28,7 +38,8 @@ impl TileAtlas {
             side_count,
             lid_count,
             rows,
-            pixels: vec![0; rows * COLUMNS * TILE_SIDE * TILE_ROW_BYTES],
+            pixels: vec![0; rows * COLUMNS * TILE_SIDE * TILE_SIDE],
+            palettes: vec![[[0; 4]; COLORS_PER_PALETTE]; rows * COLUMNS],
         };
         for number in (0..=u8::MAX).take(side_count) {
             atlas.insert(style, Tile::side(number), 0)?;
@@ -43,12 +54,13 @@ impl TileAtlas {
 
     fn insert(&mut self, style: &Style, tile: Tile, remap: u8) -> Result<(), StyleError> {
         let [column, row] = self.position(tile, remap)?;
-        let start = (row * COLUMNS * TILE_SIDE + column) * TILE_ROW_BYTES;
-        let rows = self.pixels[start..].chunks_mut(COLUMNS * TILE_ROW_BYTES);
-        let pixels = style.tile_pixels(tile, remap)?;
-        for (target, source) in rows.zip(pixels.as_chunks::<TILE_ROW_BYTES>().0) {
-            target[..TILE_ROW_BYTES].copy_from_slice(source);
+        let start = (row * COLUMNS * TILE_SIDE + column) * TILE_SIDE;
+        let rows = self.pixels[start..].chunks_mut(COLUMNS * TILE_SIDE);
+        let TileBitmap { pixels, palette } = style.tile_bitmap(tile, remap)?;
+        for (target, source) in rows.zip(pixels.as_chunks::<TILE_SIDE>().0) {
+            target[..TILE_SIDE].copy_from_slice(source);
         }
+        self.palettes[palette_index([column, row])] = palette;
         Ok(())
     }
 
@@ -70,12 +82,17 @@ impl TileAtlas {
         [COLUMNS, self.rows]
     }
 
-    /// The width and height in pixels.
+    /// The width and height in texels.
     pub fn size(&self) -> [usize; 2] {
-        self.tiles().map(|tiles| tiles * TILE_SIDE)
+        [COLUMNS * TEXELS_PER_TILE[0], self.rows * TEXELS_PER_TILE[1]]
     }
 
     pub fn pixels(&self) -> &[u8] {
         &self.pixels
+    }
+
+    /// The palettes of the tiles, in the order of [`palette_index`].
+    pub fn palettes(&self) -> &[Palette] {
+        &self.palettes
     }
 }

@@ -463,8 +463,8 @@ impl EventHandler for Viewer {
             animations,
             ..
         } = self;
-        self.needs_redraw |= animations.update(now - self.started, |position, pixels| {
-            city.replace_tile(graphics.as_mut(), position, pixels);
+        self.needs_redraw |= animations.update(now - self.started, |position, bitmap| {
+            city.replace_tile(graphics.as_mut(), position, bitmap);
         });
         self.rests = !(moved || is_wanted || self.animations.are_visible());
         if !self.rests {

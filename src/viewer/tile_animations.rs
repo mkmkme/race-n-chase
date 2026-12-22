@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use glam::Vec3;
 use race_n_chase::{
     map::Map,
-    style::{Style, StyleError},
+    style::{Style, StyleError, TileBitmap},
     tiles::{Tile, TileKind, REMAPS_PER_TILE},
 };
 
@@ -32,7 +32,7 @@ impl TileAnimations {
             for remap in remaps {
                 let frames = std::iter::once(animation.tile)
                     .chain(animation.frames.iter().copied().map(Tile::aux))
-                    .map(|tile| style.tile_pixels(tile, remap))
+                    .map(|tile| style.tile_bitmap(tile, remap))
                     .collect::<Result<_, _>>()?;
                 let position = atlas.position(animation.tile, remap)?;
                 tiles.push(AnimatedTile {
@@ -61,9 +61,9 @@ impl TileAnimations {
     }
 
     /// Hand the visible tiles that have changed to `show`, as their columns and rows in
-    /// the atlas and their RGBA pixels. `time` is in seconds. Returns whether there
+    /// the atlas and what they look like now. `time` is in seconds. Returns whether there
     /// were any.
-    pub fn update(&mut self, time: f64, mut show: impl FnMut([usize; 2], &[u8])) -> bool {
+    pub fn update(&mut self, time: f64, mut show: impl FnMut([usize; 2], &TileBitmap)) -> bool {
         let mut changed = false;
         for tile in self.tiles.iter_mut().filter(|tile| tile.is_visible) {
             let frame = (time / tile.frame_time) as usize % tile.frames.len();
@@ -84,8 +84,8 @@ struct AnimatedTile {
     blocks: Vec<Vec3>,
     /// Whether the camera sees one of them.
     is_visible: bool,
-    /// The RGBA pixels of the tile itself and then of what replaces it.
-    frames: Vec<Vec<u8>>,
+    /// The tile itself and then what replaces it.
+    frames: Vec<TileBitmap>,
     /// How long each frame stays, in seconds.
     frame_time: f64,
     /// Which frame is in the atlas.

@@ -11,7 +11,7 @@ use thiserror::Error;
 use crate::{
     g24parser::{G24Parser, G24_VERSION},
     gryparser::{GryParser, GRY_VERSION},
-    tiles::{Tile, TileAnimation, TileKind, Tiles, TILE_SIDE},
+    tiles::{Tile, TileAnimation, TileKind, Tiles},
 };
 
 const TILE_SIZE: u64 = 4096;
@@ -339,6 +339,12 @@ pub struct SpriteBitmap {
     pub pixels: Vec<u8>,
 }
 
+pub struct TileBitmap {
+    /// `TILE_SIDE` rows of as many colour indices.
+    pub pixels: Vec<u8>,
+    pub palette: Palette,
+}
+
 /// How a style file turns colour indices into colours.
 pub(crate) trait StyleColors {
     /// The RGB value of each colour index, for a sprite with the given clut.
@@ -377,10 +383,10 @@ impl Style {
         self.tiles.count(kind)
     }
 
-    /// Decode a tile to `TILE_SIDE` rows of as many RGBA pixels. `remap`, 0 to
-    /// 3, changes its colours. The pixels that are see-through in a flat block
-    /// have an alpha of 0; other blocks show their colours too.
-    pub fn tile_pixels(&self, tile: Tile, remap: u8) -> Result<Vec<u8>, StyleError> {
+    /// Decode a tile. `remap`, 0 to 3, changes its colours. The pixels that are
+    /// see-through in a flat block have an alpha of 0; other blocks show their
+    /// colours too.
+    pub fn tile_bitmap(&self, tile: Tile, remap: u8) -> Result<TileBitmap, StyleError> {
         let position = self
             .tiles
             .position(tile)
@@ -389,11 +395,10 @@ impl Style {
             .colors
             .tile_colors(tile, position, remap)
             .ok_or(StyleError::InvalidTilePalette { tile, remap })?;
-        let mut pixels = Vec::with_capacity(TILE_SIDE * TILE_SIDE * 4);
-        for index in self.tiles.indices(position) {
-            pixels.extend_from_slice(&rgba(&colors, index));
-        }
-        Ok(pixels)
+        Ok(TileBitmap {
+            pixels: self.tiles.indices(position).collect(),
+            palette: array::from_fn(|index| rgba(&colors, index as u8)),
+        })
     }
 
     /// Decode a sprite with `deltas` drawn over it, skipping those it lacks.

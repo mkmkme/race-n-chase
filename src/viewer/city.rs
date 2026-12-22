@@ -3,9 +3,12 @@ use miniquad::{
     Comparison, CullFace, PipelineParams, RenderingBackend, TextureId, UniformType,
     VertexAttribute, VertexFormat,
 };
-use race_n_chase::tiles::TILE_SIDE;
+use race_n_chase::style::{TileBitmap, COLORS_PER_PALETTE};
 
-use super::{city_mesh::Piece, tile_atlas::TileAtlas};
+use super::{
+    city_mesh::Piece,
+    tile_atlas::{palette_index, TileAtlas, TEXELS_PER_TILE},
+};
 use crate::{
     quad_buffers::{QuadIndices, QuadVertices, CORNERS_PER_QUAD},
     shader_pipeline::{Shader, ShaderPipeline, Uniforms},
@@ -17,7 +20,7 @@ const SHADER: Shader = Shader {
     glsl_vertex: include_str!("shaders/city.vert"),
     glsl_fragment: include_str!("shaders/city.frag"),
     metal: include_str!("shaders/city.metal"),
-    textures: &["atlas"],
+    textures: &["atlas", "palettes"],
 };
 const EDGE_SHADER: Shader = Shader {
     name: "city edge",
@@ -67,6 +70,7 @@ pub struct City {
     pipeline: ShaderPipeline<CityUniforms>,
     edge_pipeline: ShaderPipeline<EdgeUniforms>,
     atlas: TextureId,
+    palettes: TextureId,
     atlas_tiles: [f32; 2],
     indices: QuadIndices,
     pieces: Vec<PieceBuffers>,
@@ -105,6 +109,11 @@ impl City {
         );
 
         let texture = new_sharp_texture(graphics, atlas.size(), atlas.pixels());
+        let palettes = new_sharp_texture(
+            graphics,
+            [COLORS_PER_PALETTE, atlas.palettes().len()],
+            atlas.palettes().as_flattened().as_flattened(),
+        );
 
         let most_faces = pieces
             .iter()
@@ -125,6 +134,7 @@ impl City {
             pipeline,
             edge_pipeline,
             atlas: texture,
+            palettes,
             atlas_tiles: atlas.tiles().map(|tiles| tiles as f32),
             indices,
             pieces,
@@ -149,7 +159,9 @@ impl City {
                 piece_origin: piece.origin,
             };
             self.pipeline.set_uniforms(graphics, &uniforms);
-            piece.faces.draw(graphics, &self.indices, &[self.atlas]);
+            piece
+                .faces
+                .draw(graphics, &self.indices, &[self.atlas, self.palettes]);
         }
     }
 
@@ -165,16 +177,31 @@ impl City {
         }
     }
 
-    /// Change the RGBA pixels of the tile at a column and row of the atlas.
+    /// Change the tile at a column and row of the atlas.
     pub fn replace_tile(
         &self,
         graphics: &mut dyn RenderingBackend,
         position: [usize; 2],
-        pixels: &[u8],
+        bitmap: &TileBitmap,
     ) {
-        let [x, y] = position.map(|tiles| (tiles * TILE_SIDE) as i32);
-        let side = TILE_SIDE as i32;
-        graphics.texture_update_part(self.atlas, x, y, side, side, pixels);
+        let [width, height] = TEXELS_PER_TILE.map(|texels| texels as i32);
+        let [column, row] = position.map(|tiles| tiles as i32);
+        graphics.texture_update_part(
+            self.atlas,
+            column * width,
+            row * height,
+            width,
+            height,
+            &bitmap.pixels,
+        );
+        graphics.texture_update_part(
+            self.palettes,
+            0,
+            palette_index(position) as i32,
+            COLORS_PER_PALETTE as i32,
+            1,
+            bitmap.palette.as_flattened(),
+        );
     }
 
     pub fn delete(&self, graphics: &mut dyn RenderingBackend) {
@@ -182,6 +209,7 @@ impl City {
             piece.faces.delete(graphics);
         }
         self.indices.delete(graphics);
+        graphics.delete_texture(self.palettes);
         graphics.delete_texture(self.atlas);
         self.edge_pipeline.delete(graphics);
         self.pipeline.delete(graphics);
