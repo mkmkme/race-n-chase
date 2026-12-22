@@ -1,7 +1,7 @@
 use glam::Mat4;
 use miniquad::{
-    Comparison, CullFace, FilterMode, MipmapFilterMode, PipelineParams, RenderingBackend,
-    TextureId, UniformType, VertexAttribute, VertexFormat,
+    Comparison, CullFace, PipelineParams, RenderingBackend, TextureId, UniformType,
+    VertexAttribute, VertexFormat,
 };
 use race_n_chase::tiles::TILE_SIDE;
 
@@ -9,6 +9,7 @@ use super::{city_mesh::Piece, tile_atlas::TileAtlas};
 use crate::{
     quad_buffers::{QuadIndices, QuadVertices, CORNERS_PER_QUAD},
     shader_pipeline::{Shader, ShaderPipeline, Uniforms},
+    texture::new_sharp_texture,
 };
 
 const SHADER: Shader = Shader {
@@ -66,9 +67,7 @@ impl City {
             },
         );
 
-        let [width, height] = atlas.size();
-        let texture = graphics.new_texture_from_rgba8(width as u16, height as u16, atlas.pixels());
-        graphics.texture_set_filter(texture, FilterMode::Nearest, MipmapFilterMode::None);
+        let texture = new_sharp_texture(graphics, atlas.size(), atlas.pixels());
 
         let most_faces = pieces
             .iter()

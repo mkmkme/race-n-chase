@@ -1,8 +1,9 @@
 use std::marker::PhantomData;
 
 use miniquad::{
-    Backend, BufferLayout, Pipeline, PipelineParams, RenderingBackend, ShaderId, ShaderMeta,
-    ShaderSource, UniformBlockLayout, UniformDesc, UniformType, UniformsSource, VertexAttribute,
+    Backend, BlendFactor, BlendState, BlendValue, BufferLayout, Equation, Pipeline, PipelineParams,
+    RenderingBackend, ShaderId, ShaderMeta, ShaderSource, UniformBlockLayout, UniformDesc,
+    UniformType, UniformsSource, VertexAttribute,
 };
 
 /// A shader in the languages of both of Miniquad's backends.
@@ -21,6 +22,15 @@ pub struct Shader {
 pub trait Uniforms {
     /// The fields in order, as the GLSL version names them.
     const FIELDS: &'static [(&'static str, UniformType)];
+}
+
+/// Mix what is drawn with what is behind it, by its alpha.
+pub fn alpha_blending() -> BlendState {
+    BlendState::new(
+        Equation::Add,
+        BlendFactor::Value(BlendValue::SourceAlpha),
+        BlendFactor::OneMinusValue(BlendValue::SourceAlpha),
+    )
 }
 
 /// A shader and how to draw with it.

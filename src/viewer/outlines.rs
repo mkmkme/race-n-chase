@@ -9,7 +9,7 @@ use crate::{
 
 const SHADER: Shader = Shader {
     name: "outline",
-    glsl_vertex: include_str!("shaders/outlines.vert"),
+    glsl_vertex: QuadMesh::GLSL_VERTEX,
     glsl_fragment: include_str!("shaders/outlines.frag"),
     metal: include_str!("shaders/outlines.metal"),
     textures: &[],

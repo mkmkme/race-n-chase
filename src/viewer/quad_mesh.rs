@@ -22,6 +22,10 @@ pub struct QuadMesh {
 }
 
 impl QuadMesh {
+    /// The vertex shader of a pipeline that draws quads. It passes on `uv` and
+    /// needs `view_projection`.
+    pub const GLSL_VERTEX: &'static str = include_str!("shaders/quad_mesh.vert");
+
     pub fn new(graphics: &mut dyn RenderingBackend, quads: &[Quad]) -> Self {
         let indices = QuadIndices::new(graphics, quads.len().min(QuadIndices::MOST_QUADS));
         let batches = quads

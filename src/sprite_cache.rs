@@ -4,10 +4,10 @@ use std::{
 };
 
 use main_error::{MainError, MainResult};
-use miniquad::{FilterMode, MipmapFilterMode, RenderingBackend, TextureId};
+use miniquad::{RenderingBackend, TextureId};
 use race_n_chase::style::{DeltaSet, SpriteBitmap, Style};
 
-use crate::geometry::Size;
+use crate::{geometry::Size, texture::new_sharp_texture};
 
 /// A sprite together with everything that changes its pixels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -38,12 +38,8 @@ pub struct SpriteTexture {
 impl SpriteTexture {
     fn new(graphics: &mut dyn RenderingBackend, bitmap: &SpriteBitmap) -> Self {
         let pixels = scale2x(bitmap);
-        let texture = graphics.new_texture_from_rgba8(
-            u16::from(bitmap.width) * 2,
-            u16::from(bitmap.height) * 2,
-            pixels.as_flattened(),
-        );
-        graphics.texture_set_filter(texture, FilterMode::Nearest, MipmapFilterMode::None);
+        let size = [bitmap.width, bitmap.height].map(|side| usize::from(side) * 2);
+        let texture = new_sharp_texture(graphics, size, pixels.as_flattened());
         Self {
             texture,
             size: Size {

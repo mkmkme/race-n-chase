@@ -1,15 +1,15 @@
 use glam::Mat4;
-use miniquad::{
-    Comparison, CullFace, FilterMode, MipmapFilterMode, PipelineParams, RenderingBackend,
-    TextureId, UniformType,
-};
+use miniquad::{Comparison, CullFace, PipelineParams, RenderingBackend, TextureId, UniformType};
 
 use super::{placed_objects::PlacedObjects, quad_mesh::QuadMesh};
-use crate::shader_pipeline::{Shader, ShaderPipeline, Uniforms};
+use crate::{
+    shader_pipeline::{Shader, ShaderPipeline, Uniforms},
+    texture::new_sharp_texture,
+};
 
 const SHADER: Shader = Shader {
     name: "object",
-    glsl_vertex: include_str!("shaders/objects.vert"),
+    glsl_vertex: QuadMesh::GLSL_VERTEX,
     glsl_fragment: include_str!("shaders/objects.frag"),
     metal: include_str!("shaders/objects.metal"),
     textures: &["atlas"],
@@ -49,10 +49,7 @@ impl Objects {
             },
         );
 
-        let [width, height] = placed.atlas.size();
-        let atlas =
-            graphics.new_texture_from_rgba8(width as u16, height as u16, placed.atlas.pixels());
-        graphics.texture_set_filter(atlas, FilterMode::Nearest, MipmapFilterMode::None);
+        let atlas = new_sharp_texture(graphics, placed.atlas.size(), placed.atlas.pixels());
         let sprites = QuadMesh::new(graphics, &placed.sprites);
         Self {
             pipeline,

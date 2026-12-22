@@ -1,11 +1,10 @@
 use crate::{
     geometry::{Rect, Size},
     quad_buffers::{QuadIndices, QuadVertices},
-    shader_pipeline::{Shader, ShaderPipeline, Uniforms},
+    shader_pipeline::{alpha_blending, Shader, ShaderPipeline, Uniforms},
 };
 use miniquad::{
-    BlendFactor, BlendState, BlendValue, Equation, PipelineParams, RenderingBackend, TextureId,
-    UniformType, VertexAttribute, VertexFormat,
+    PipelineParams, RenderingBackend, TextureId, UniformType, VertexAttribute, VertexFormat,
 };
 
 const SHADER: Shader = Shader {
@@ -47,11 +46,7 @@ impl TexturedQuad {
                 VertexAttribute::new("in_uv", VertexFormat::Float2),
             ],
             PipelineParams {
-                color_blend: Some(BlendState::new(
-                    Equation::Add,
-                    BlendFactor::Value(BlendValue::SourceAlpha),
-                    BlendFactor::OneMinusValue(BlendValue::SourceAlpha),
-                )),
+                color_blend: Some(alpha_blending()),
                 ..PipelineParams::default()
             },
         );

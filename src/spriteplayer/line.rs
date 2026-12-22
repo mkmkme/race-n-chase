@@ -1,13 +1,10 @@
-use miniquad::{
-    BlendFactor, BlendState, BlendValue, Equation, PipelineParams, RenderingBackend, UniformType,
-    VertexAttribute, VertexFormat,
-};
+use miniquad::{PipelineParams, RenderingBackend, UniformType, VertexAttribute, VertexFormat};
 
 use crate::{
     color::Color,
     geometry::{Point, Rect, Size},
     quad_buffers::{QuadIndices, QuadVertices},
-    shader_pipeline::{Shader, ShaderPipeline, Uniforms},
+    shader_pipeline::{alpha_blending, Shader, ShaderPipeline, Uniforms},
 };
 
 const SHADER: Shader = Shader {
@@ -47,11 +44,7 @@ impl Lines {
             &SHADER,
             &[VertexAttribute::new("in_position", VertexFormat::Float2)],
             PipelineParams {
-                color_blend: Some(BlendState::new(
-                    Equation::Add,
-                    BlendFactor::Value(BlendValue::SourceAlpha),
-                    BlendFactor::OneMinusValue(BlendValue::SourceAlpha),
-                )),
+                color_blend: Some(alpha_blending()),
                 ..PipelineParams::default()
             },
         );

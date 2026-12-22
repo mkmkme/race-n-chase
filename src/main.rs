@@ -14,6 +14,7 @@ mod quad_buffers;
 mod shader_pipeline;
 mod sprite_cache;
 mod spriteplayer;
+mod texture;
 mod textured_quad;
 mod viewer;
 mod window;
