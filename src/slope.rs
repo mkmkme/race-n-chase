@@ -14,6 +14,15 @@ pub enum Side {
 impl Side {
     const ALL: [Self; 4] = [Self::North, Self::South, Self::West, Self::East];
 
+    pub fn opposite(self) -> Self {
+        match self {
+            Self::North => Self::South,
+            Self::South => Self::North,
+            Self::West => Self::East,
+            Self::East => Self::West,
+        }
+    }
+
     /// The ends of this side as x and y, the left one first, looking at the
     /// block from outside.
     fn ends(self) -> [(f32, f32); 2] {

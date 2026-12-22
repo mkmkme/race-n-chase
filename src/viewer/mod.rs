@@ -14,6 +14,7 @@ mod city_mesh;
 mod hud;
 mod keys;
 mod objects;
+mod obstacles;
 mod overlay;
 mod pedestrian;
 mod placed_objects;

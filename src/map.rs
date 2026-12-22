@@ -8,7 +8,10 @@ use std::{
 use log::debug;
 use thiserror::Error;
 
-use crate::{slope::Slope, style::read_section};
+use crate::{
+    slope::{Side, Slope},
+    style::read_section,
+};
 
 const MAP_VERSION: u32 = 331;
 const HEADER_SIZE: usize = 28;
@@ -198,10 +201,32 @@ impl Block {
         })
     }
 
+    /// The style's tile for the wall that stands on an edge of the block, if there
+    /// is one. Both sides of a fence count.
+    pub fn wall(&self, side: Side) -> Option<u8> {
+        let Faces {
+            left,
+            right,
+            top,
+            bottom,
+            ..
+        } = self.faces;
+        let tile = match side {
+            Side::North => top,
+            Side::West => left,
+            // The second side of a fence stands where the first one does.
+            Side::South if self.flat && bottom == top => 0,
+            Side::East if self.flat && right == left => 0,
+            Side::South => bottom,
+            Side::East => right,
+        };
+        (tile != 0).then_some(tile)
+    }
+
     /// How high above the bottom of the block one stands at a point of it, all
     /// from 0 to 1. Blocks of water, road, pavement or field are the space above
     /// a surface, which is the lid of the block below, unless they are slopes.
-    fn ground_at(&self, x: f32, y: f32) -> Option<f32> {
+    pub fn ground_at(&self, x: f32, y: f32) -> Option<f32> {
         match self.kind {
             BlockKind::Air if self.faces.lid == 0 || self.flat => None,
             BlockKind::Water | BlockKind::Road | BlockKind::Pavement | BlockKind::Field

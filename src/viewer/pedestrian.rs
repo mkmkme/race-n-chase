@@ -8,6 +8,7 @@ use race_n_chase::{
 };
 
 use super::{
+    obstacles,
     quad_mesh::{flat_quad, Quad},
     sprite_atlas::SpriteAtlas,
 };
@@ -23,7 +24,7 @@ const RUNNING: Range<u16> = 8..16;
 /// How many sprites are shown per second, as in OpenGTA.
 const ANIMATION_SPEED: f32 = 7.0;
 /// How far pedestrians are above the ground, in blocks, as in OpenGTA.
-const ELEVATION: f32 = 0.1;
+pub const ELEVATION: f32 = 0.1;
 /// How far above a pedestrian the ground can be, in blocks. In a long frame, a
 /// step at the top of a slope can end below the bridge that the slope leads to.
 const STEP_UP: f32 = 0.1;
@@ -145,7 +146,8 @@ impl Pedestrian {
             };
             // As in OpenGTA, they move their legs in the air but get nowhere.
             if self.fall_speed.is_none() {
-                self.position += self.heading() * forwards * speed;
+                let step = self.heading() * forwards * speed;
+                self.position = obstacles::walk(map, self.position, step);
             }
         } else {
             self.walked = 0.0;
