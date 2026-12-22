@@ -19,6 +19,29 @@ pub fn viewport() -> Option<Size> {
     (size.width > 0.0 && size.height > 0.0).then_some(size)
 }
 
+/// Redraws the window after a resize.
+///
+/// Miniquad's Metal backend still draws the first frame after a resize into a
+/// surface of the old size, and the blocking event loop draws no other, so
+/// ask for a second one.
+#[derive(Default)]
+pub struct ResizeRedraw {
+    pending: bool,
+}
+
+impl ResizeRedraw {
+    pub fn window_resized(&mut self) {
+        self.pending = true;
+        window::schedule_update();
+    }
+
+    pub fn frame_drawn(&mut self) {
+        if std::mem::take(&mut self.pending) {
+            window::schedule_update();
+        }
+    }
+}
+
 pub fn viewer_config(title: &str) -> Conf {
     Conf {
         window_title: title.to_owned(),

@@ -7,7 +7,7 @@ use crate::{
     font_renderer::FontRenderer,
     geometry::Point,
     textured_quad::TexturedQuad,
-    window::{viewer_config, viewport},
+    window::{viewer_config, viewport, ResizeRedraw},
 };
 
 const TEXT: &str = "HELLO 1234567890 Hello !";
@@ -27,6 +27,7 @@ pub fn run() -> MainResult {
             graphics,
             quad,
             label,
+            resize_redraw: ResizeRedraw::default(),
         })
     });
     Ok(())
@@ -36,6 +37,7 @@ struct DisplayFont {
     graphics: Box<dyn RenderingBackend>,
     quad: TexturedQuad,
     label: FontRenderer,
+    resize_redraw: ResizeRedraw,
 }
 
 impl EventHandler for DisplayFont {
@@ -51,10 +53,11 @@ impl EventHandler for DisplayFont {
             .draw(graphics, &self.quad, viewport, TEXT_POSITION);
         graphics.end_render_pass();
         graphics.commit_frame();
+        self.resize_redraw.frame_drawn();
     }
 
     fn resize_event(&mut self, _width: f32, _height: f32) {
-        window::schedule_update();
+        self.resize_redraw.window_resized();
     }
 
     fn key_down_event(&mut self, key: KeyCode, _modifiers: KeyMods, _repeat: bool) {

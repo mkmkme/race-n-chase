@@ -21,7 +21,7 @@ use crate::{
     geometry::{Point, Rect, Size},
     sprite_cache::{SpriteCache, SpriteIdentifier},
     textured_quad::TexturedQuad,
-    window::{viewer_config, viewport},
+    window::{viewer_config, viewport, ResizeRedraw},
 };
 
 const MESSAGES_FILENAME: &str = "ENGLISH.FXT";
@@ -100,6 +100,7 @@ pub fn run(style_filename: &str) -> MainResult {
             messages,
             label,
             help,
+            resize_redraw: ResizeRedraw::default(),
         };
         player.update_label();
         Box::new(player)
@@ -146,6 +147,7 @@ struct SpritePlayer {
     messages: HashMap<String, String>,
     label: FontRenderer,
     help: HelpOverlay,
+    resize_redraw: ResizeRedraw,
 }
 
 struct Playback {
@@ -404,10 +406,11 @@ impl EventHandler for SpritePlayer {
         self.help.draw(graphics, &self.quad, &self.lines, viewport);
         graphics.end_render_pass();
         graphics.commit_frame();
+        self.resize_redraw.frame_drawn();
     }
 
     fn resize_event(&mut self, _width: f32, _height: f32) {
-        window::schedule_update();
+        self.resize_redraw.window_resized();
     }
 
     // Which key types a question mark depends on the keyboard layout.
