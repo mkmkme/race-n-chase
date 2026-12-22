@@ -95,11 +95,8 @@ impl Camera {
     }
 
     pub fn sight(&self, viewport: Size) -> Sight {
-        Sight {
-            // The backends only disagree on the depth, which does not matter here.
-            view_projection: self.view_projection(viewport, Backend::OpenGl),
-            aspect_ratio: viewport.width / viewport.height,
-        }
+        // The backends only disagree on the depth, which does not matter here.
+        Sight::new(self.view_projection(viewport, Backend::OpenGl))
     }
 
     /// Turn the free view by how far the mouse moved to the right and down.
@@ -163,15 +160,21 @@ impl Camera {
 /// What a camera sees.
 pub struct Sight {
     view_projection: Mat4,
-    aspect_ratio: f32,
 }
 
 impl Sight {
-    /// Whether something at `position` that reaches `radius` blocks in each
-    /// direction is in view.
-    pub fn reaches(&self, position: Vec3, radius: f32) -> bool {
-        let clip = self.view_projection * position.extend(1.0);
-        let margin = radius / (VERTICAL_FOV.to_radians() / 2.0).tan();
-        clip.x.abs() <= clip.w + margin / self.aspect_ratio && clip.y.abs() <= clip.w + margin
+    pub fn new(view_projection: Mat4) -> Self {
+        Self { view_projection }
+    }
+
+    /// Whether a box around `middle` may be in view. `half_size` is how far it reaches
+    /// in each direction. Boxes that are close to a corner of the view can count too.
+    pub fn reaches(&self, middle: Vec3, half_size: Vec3) -> bool {
+        let [x, y, w] = [0, 1, 3].map(|row| self.view_projection.row(row));
+        // Each of these is negative on the outside of one edge of the view.
+        [w + x, w - x, w + y, w - y].into_iter().all(|edge| {
+            let furthest_inside = half_size.dot(edge.truncate().abs());
+            edge.dot(middle.extend(1.0)) + furthest_inside >= 0.0
+        })
     }
 }

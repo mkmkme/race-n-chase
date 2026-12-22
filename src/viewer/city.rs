@@ -1,4 +1,4 @@
-use glam::Mat4;
+use glam::{Mat4, Vec3};
 use miniquad::{
     Comparison, CullFace, PipelineParams, RenderingBackend, TextureId, UniformType,
     VertexAttribute, VertexFormat,
@@ -6,6 +6,7 @@ use miniquad::{
 use race_n_chase::style::{TileBitmap, COLORS_PER_PALETTE};
 
 use super::{
+    camera::Sight,
     city_mesh::Piece,
     tile_atlas::{palette_index, TileAtlas, TEXELS_PER_TILE},
 };
@@ -61,6 +62,13 @@ impl Uniforms for EdgeUniforms {
 struct PieceBuffers {
     origin: [f32; 2],
     faces: QuadVertices,
+}
+
+impl PieceBuffers {
+    fn is_visible(&self, sight: &Sight) -> bool {
+        let [x, z] = self.origin;
+        sight.reaches(Vec3::new(x, 0.0, z) + Piece::HALF_SIZE, Piece::HALF_SIZE)
+    }
 }
 
 /// Draws the blocks of a city.
@@ -150,9 +158,16 @@ impl City {
         }
     }
 
+    fn visible_pieces(&self, view_projection: Mat4) -> impl Iterator<Item = &PieceBuffers> {
+        let sight = Sight::new(view_projection);
+        self.pieces
+            .iter()
+            .filter(move |piece| piece.is_visible(&sight))
+    }
+
     fn draw_tiles(&self, graphics: &mut dyn RenderingBackend, view_projection: Mat4) {
         self.pipeline.apply(graphics);
-        for piece in &self.pieces {
+        for piece in self.visible_pieces(view_projection) {
             let uniforms = CityUniforms {
                 view_projection: view_projection.to_cols_array(),
                 atlas_tiles: self.atlas_tiles,
@@ -167,7 +182,7 @@ impl City {
 
     fn draw_edges(&self, graphics: &mut dyn RenderingBackend, view_projection: Mat4) {
         self.edge_pipeline.apply(graphics);
-        for piece in &self.pieces {
+        for piece in self.visible_pieces(view_projection) {
             let uniforms = EdgeUniforms {
                 view_projection: view_projection.to_cols_array(),
                 piece_origin: piece.origin,

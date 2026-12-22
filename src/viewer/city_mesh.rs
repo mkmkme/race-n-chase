@@ -1,3 +1,4 @@
+use glam::Vec3;
 use race_n_chase::{
     map::{Block, BlockKind, Map, MAP_HEIGHT, MAP_SIDE},
     slope::{Corner, Side},
@@ -49,6 +50,15 @@ pub struct Piece {
     pub origin: [f32; 2],
     /// Four for each face, counterclockwise as seen from the front.
     pub vertices: Vec<Vertex>,
+}
+
+impl Piece {
+    /// How far a piece reaches from its middle in each direction, in blocks.
+    pub const HALF_SIZE: Vec3 = Vec3::new(
+        PIECE_SIDE as f32 / 2.0 + MARGIN,
+        MAP_HEIGHT as f32 / 2.0,
+        PIECE_SIDE as f32 / 2.0 + MARGIN,
+    );
 }
 
 /// Build the blocks of a city.

@@ -322,7 +322,8 @@ impl Viewer {
             let sight = self.camera.sight(viewport);
             self.bystanders.retain(|bystander| {
                 Crowd::reaches(bystander.position, self.camera.position)
-                    && (bystander.is_alive() || sight.reaches(bystander.position, BODY_RADIUS))
+                    && (bystander.is_alive()
+                        || sight.reaches(bystander.position, Vec3::splat(BODY_RADIUS)))
             });
         }
         moved |= self.grow_crowd(seconds);
@@ -454,8 +455,9 @@ impl EventHandler for Viewer {
         self.needs_redraw |= moved || was_moving || is_wanted;
         if let Some(viewport) = viewport().filter(|_| self.needs_redraw) {
             let sight = self.camera.sight(viewport);
-            self.animations
-                .look(|position, radius| self.shows_map || sight.reaches(position, radius));
+            self.animations.look(|position, radius| {
+                self.shows_map || sight.reaches(position, Vec3::splat(radius))
+            });
         }
         let Self {
             graphics,
