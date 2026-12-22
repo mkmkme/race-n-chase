@@ -27,6 +27,13 @@ impl SpriteIdentifier {
             deltas: DeltaSet::default(),
         }
     }
+
+    pub fn without_remap(self) -> Self {
+        Self {
+            remap: None,
+            ..self
+        }
+    }
 }
 
 pub struct SpriteTexture {

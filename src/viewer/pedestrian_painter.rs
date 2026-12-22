@@ -13,7 +13,7 @@ use crate::{
     texture::new_sharp_texture,
 };
 
-const SHADER: Shader = Shader {
+pub const SHADER: Shader = Shader {
     name: "pedestrian",
     glsl_vertex: include_str!("shaders/objects.vert"),
     glsl_fragment: include_str!("shaders/pedestrians.frag"),
@@ -22,11 +22,11 @@ const SHADER: Shader = Shader {
 };
 
 #[repr(C)]
-struct PedestrianUniforms {
-    view_projection: [f32; 16],
+pub struct PedestrianUniforms {
+    pub view_projection: [f32; 16],
     /// The left and top edge, the width and the height.
-    atlas_area: [f32; 4],
-    palette_row: f32,
+    pub atlas_area: [f32; 4],
+    pub palette_row: f32,
 }
 
 impl Uniforms for PedestrianUniforms {
