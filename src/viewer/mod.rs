@@ -104,6 +104,7 @@ pub fn run(city: &str) -> MainResult {
             pedestrian_painter,
             pedestrian: None,
             view_before_pedestrian: View::TopDown,
+            bystanders: Vec::new(),
             bullet_painter,
             bullet_shape,
             bullets: Vec::new(),
@@ -145,6 +146,8 @@ struct Viewer {
     pedestrian: Option<Pedestrian>,
     /// What to return to when the pedestrian is removed.
     view_before_pedestrian: View,
+    /// Pedestrians who only stand around.
+    bystanders: Vec<Pedestrian>,
     bullet_painter: OverlayPainter,
     bullet_shape: Overlay,
     bullets: Vec<Bullet>,
@@ -188,13 +191,28 @@ impl Viewer {
         }
     }
 
-    /// Put a pedestrian in random clothes on the ground below the camera.
+    /// Put a pedestrian on the ground below the camera.
     fn place_pedestrian(&mut self) {
-        let outfit = random_below(self.pedestrian_painter.outfit_count());
-        let pedestrian = Pedestrian::below(self.camera.position, &self.map, outfit);
+        let pedestrian = self.pedestrian_below(self.camera.position);
         self.camera.position = pedestrian.position + Vec3::Y * HEIGHT_ABOVE_PEDESTRIAN;
         self.set_view(View::TopDown);
         self.pedestrian = Some(pedestrian);
+    }
+
+    /// Let somebody else stand where the pedestrian is.
+    fn add_bystander(&mut self) {
+        let Some(pedestrian) = &self.pedestrian else {
+            warn!("cannot add a bystander: place a pedestrian with F4 first");
+            return;
+        };
+        let bystander = self.pedestrian_below(pedestrian.position);
+        self.bystanders.push(bystander);
+    }
+
+    /// Somebody in random clothes.
+    fn pedestrian_below(&self, position: Vec3) -> Pedestrian {
+        let outfit = random_below(self.pedestrian_painter.outfit_count());
+        Pedestrian::below(position, &self.map, outfit)
     }
 
     /// Move on by some seconds. Returns whether anything did move.
@@ -256,7 +274,8 @@ impl Viewer {
         let view_projection = self.camera.view_projection(viewport, backend);
         self.city.draw(graphics, view_projection);
         self.objects.draw(graphics, view_projection, WHOLE_ATLAS);
-        if let Some(pedestrian) = &self.pedestrian {
+        // The first one covers others who stand in the same place.
+        for pedestrian in self.pedestrian.iter().chain(&self.bystanders) {
             self.pedestrian_painter
                 .draw(graphics, view_projection, pedestrian);
         }
@@ -351,6 +370,7 @@ impl EventHandler for Viewer {
             KeyCode::F3 if !repeat => self.texture_borders.toggle(self.graphics.as_mut()),
             KeyCode::F4 if !repeat => self.toggle_pedestrian(),
             KeyCode::F5 if !repeat => self.road_arrows.toggle(self.graphics.as_mut()),
+            KeyCode::F8 if !repeat => self.add_bystander(),
             KeyCode::F9 if !repeat => self.city.shows_tiles = !self.city.shows_tiles,
             KeyCode::F10 if !repeat => self.city.shows_edges = !self.city.shows_edges,
             KeyCode::P if !repeat => {

@@ -19,6 +19,7 @@ pub const KEYS: &[KeyHelp] = &[
     KeyHelp::new("Ctrl", "shoot"),
     KeyHelp::new("F5", "toggle the directions of the roads"),
     KeyHelp::new("F6", "show or hide the map (click to go there)"),
+    KeyHelp::new("F8", "add somebody who stands around (after F4)"),
     KeyHelp::new("F9", "toggle the tiles"),
     KeyHelp::new("F10", "toggle the edges of the blocks"),
     KeyHelp::new("p", "print the position in the terminal"),
