@@ -8,7 +8,7 @@ use std::{
 use log::debug;
 use thiserror::Error;
 
-use crate::style::read_section;
+use crate::{slope::Slope, style::read_section};
 
 const MAP_VERSION: u32 = 331;
 const HEADER_SIZE: usize = 28;
@@ -132,8 +132,8 @@ pub struct Block {
     /// Whether the faces have holes. Such a block has no right and bottom
     /// faces; the left and top ones are seen from both sides.
     pub flat: bool,
-    /// The shape of the top, 0 for a level one.
-    pub slope: u8,
+    /// The shape of the top.
+    pub slope: Slope,
     /// How many quarter turns to rotate the lid tile clockwise.
     pub lid_rotation: u8,
     /// Which of the style's four palettes to colour the lid tile with.
@@ -147,9 +147,10 @@ pub struct Block {
 }
 
 impl Block {
-    fn new(record: &[u8; BLOCK_SIZE]) -> Self {
+    fn new(record: &[u8; BLOCK_SIZE]) -> Result<Self, MapError> {
         let &[type_low, type_high, extra, left, right, top, bottom, lid] = record;
-        Self {
+        let slope = type_high & 0x3f;
+        Ok(Self {
             kind: BlockKind::new((type_low >> 4) & 7),
             directions: Directions {
                 up: type_low & 1 != 0,
@@ -165,14 +166,14 @@ impl Block {
                 lid,
             },
             flat: type_low & 0x80 != 0,
-            slope: type_high & 0x3f,
+            slope: Slope::new(slope).ok_or(MapError::InvalidSlope(slope))?,
             lid_rotation: type_high >> 6,
             lid_remap: (extra >> 3) & 3,
             flip_top_bottom: extra & 0x20 != 0,
             flip_left_right: extra & 0x40 != 0,
             feature: BlockFeature::new(extra & 7),
             railway: extra & 0x80 != 0,
-        }
+        })
     }
 }
 
@@ -426,6 +427,8 @@ pub enum MapError {
         size: u32,
         record: usize,
     },
+    #[error("Unknown slope {0}, expected at most 44")]
+    InvalidSlope(u8),
     #[error("The column at {x}, {y} is invalid")]
     InvalidColumn { x: usize, y: usize },
 }
@@ -445,7 +448,9 @@ pub fn parse_map(mut reader: impl Read) -> Result<Map, MapError> {
     let offsets = read_section(&mut reader, (MAP_SIDE * MAP_SIDE * size_of::<u32>()) as u64)?;
     check_size("column", column_size, size_of::<u16>())?;
     let columns = read_section(&mut reader, u64::from(column_size))?;
-    let blocks = read_records(&mut reader, "block", block_size, Block::new)?;
+    let blocks = read_records(&mut reader, "block", block_size, Block::new)?
+        .into_iter()
+        .collect::<Result<Vec<_>, _>>()?;
     let objects = read_records(&mut reader, "object", object_size, MapObject::new)?;
     let routes = read_routes(&mut reader, route_size)?;
     let locations = read_locations(&mut reader)?;
