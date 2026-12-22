@@ -105,7 +105,8 @@ impl Font {
     }
 }
 
-/// OpenGTA's character map for F_MTEXT.FON. Unmapped bytes use glyph zero.
+/// OpenGTA's character map for F_MTEXT.FON, which fits F_MMISS.FON as well.
+/// Unmapped bytes use glyph zero.
 pub fn mtext_glyph_index(character: u8) -> usize {
     match character {
         b'"' => 1,

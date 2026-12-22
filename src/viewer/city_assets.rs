@@ -23,6 +23,8 @@ pub struct CityAssets {
     pub placed_objects: PlacedObjects,
     pub pedestrian_sprites: PedestrianSprites,
     pub font: Font,
+    /// Half as high as `font`.
+    pub small_font: Font,
     pub messages: Messages,
 }
 
@@ -37,13 +39,19 @@ impl CityAssets {
         info!("loading style: {style_filename}");
         let style = parse_style(assets.open(&style_filename)?)?;
         let atlas = TileAtlas::new(&style)?;
+        let messages = Messages::load(&mut assets)?;
+        let mut load_font = |filename| -> Result<Font, MainError> {
+            let mut parser = FontParser::from_reader(assets.open(filename)?);
+            Ok(Font::new(&mut parser)?)
+        };
         Ok(Self {
             animations: TileAnimations::new(&style, &atlas)?,
             pieces: city_mesh::build(&map, &atlas)?,
             placed_objects: PlacedObjects::new(&map, &style)?,
             pedestrian_sprites: PedestrianSprites::new(&style)?,
-            messages: Messages::load(&mut assets)?,
-            font: Font::new(&mut FontParser::from_reader(assets.open("F_MTEXT.FON")?))?,
+            messages,
+            font: load_font("F_MTEXT.FON")?,
+            small_font: load_font("F_MMISS.FON")?,
             map,
             atlas,
         })

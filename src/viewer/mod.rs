@@ -68,7 +68,13 @@ pub fn run(city: &str) -> MainResult {
         let mut graphics = window::new_rendering_backend();
         let now = date::now();
         let lines = Lines::new(graphics.as_mut());
-        let hud = Hud::new(graphics.as_mut(), assets.font, assets.messages, now);
+        let hud = Hud::new(
+            graphics.as_mut(),
+            assets.font,
+            assets.small_font,
+            assets.messages,
+            now,
+        );
         let city = City::new(graphics.as_mut(), &assets.atlas, &assets.pieces);
         let objects = Objects::new(
             graphics.as_mut(),

@@ -37,6 +37,7 @@ impl Hud {
     pub fn new(
         graphics: &mut dyn RenderingBackend,
         font: Font,
+        help_font: Font,
         messages: Messages,
         now: f64,
     ) -> Self {
@@ -46,8 +47,8 @@ impl Hud {
             district: String::new(),
             district_label: FontRenderer::new(graphics, font.clone(), ""),
             frame_counter: FrameCounter::new(now),
-            frame_rate_label: FontRenderer::new(graphics, font.clone(), ""),
-            help: HelpOverlay::new(graphics, font, &[KEYS]),
+            frame_rate_label: FontRenderer::new(graphics, font, ""),
+            help: HelpOverlay::new(graphics, help_font, &[KEYS]),
         }
     }
 
