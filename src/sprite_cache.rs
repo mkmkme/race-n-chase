@@ -67,11 +67,12 @@ impl SpriteCache {
             remap,
             deltas,
         } = id;
+        let logged_remap = remap.map_or(-1, i32::from);
         info!(
-            "sprite not loaded sprnum: {index} remap: {} delta: {}",
-            remap.map_or(-1, i32::from),
+            "sprite not loaded sprnum: {index} remap: {logged_remap} delta: {}",
             deltas.bits()
         );
+        info!("creating new sprite: {index} remap: {logged_remap}");
         let bitmap = style.sprite_bitmap(usize::from(index), remap, deltas)?;
         if bitmap.width == 0 || bitmap.height == 0 {
             return Err(io::Error::new(

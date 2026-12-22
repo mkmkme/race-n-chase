@@ -22,6 +22,7 @@ use crate::{
     window::viewer_config,
 };
 
+const MESSAGES_FILENAME: &str = "ENGLISH.FXT";
 const INITIAL_CAMERA_HEIGHT: f32 = 5.0;
 const ZOOM_STEP: f32 = 0.5;
 const PED_ELEVATION: f32 = 0.01;
@@ -83,10 +84,12 @@ pub fn run(style_filename: &str) -> MainResult {
             )
             .into());
         }
-        let sprite = SpriteIdentifier::base(style.sprite_numbers.reindex(0, SpriteType::Ped));
+        info!("loading message db from {MESSAGES_FILENAME}");
+        info!("Trying to load file {MESSAGES_FILENAME}");
+        let messages = parse_fxt_reader(assets.open(MESSAGES_FILENAME)?);
         let font = Font::new(&mut FontParser::from_reader(assets.open("F_MTEXT.FON")?));
+        let sprite = SpriteIdentifier::base(style.sprite_numbers.reindex(0, SpriteType::Ped));
         let bitmap = SpriteCache::load_bitmap(&style, sprite)?;
-        let messages = parse_fxt_reader(assets.open("ENGLISH.FXT")?);
         (style, sprite, bitmap, font, messages)
     };
 

@@ -70,7 +70,7 @@ impl Font {
     pub fn new(parser: &mut FontParser<impl Read>) -> Self {
         let num_chars = read_byte(parser);
         let char_height = read_byte(parser);
-        info!("font contains {num_chars} characters, each {char_height} pixels high");
+        info!("Font contains {num_chars} characters of height {char_height}");
         let mut chars = Vec::with_capacity(num_chars as usize);
         let mut total_width = 0u32;
         let mut largest_width = 0;

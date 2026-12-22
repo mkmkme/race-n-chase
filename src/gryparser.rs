@@ -15,6 +15,7 @@ const COLOR_COUNT: usize = 256;
 const PALETTE_SIZE: usize = COLOR_COUNT * 3;
 const REMAP_TABLES_SIZE: usize = COLOR_COUNT * COLOR_COUNT;
 const TILE_SIZE: u32 = 4096;
+const TILE_PAGE_SIZE: u64 = 65536;
 const OBJECT_INFO_SIZE: u32 = 20;
 /// Where a car record lists its remap tables.
 const CAR_REMAPS_OFFSET: usize = 94;
@@ -64,8 +65,10 @@ impl<R: Read> GryParser<R> {
     pub fn parse_style(&mut self) -> Result<Style, StyleError> {
         let reader = &mut self.0;
         let header = read_header(reader)?;
-        let tiles = tile_bytes([header.side_size, header.lid_size, header.aux_size])?;
-        header.log();
+        header.log_tiles();
+        let tile_sizes = [header.side_size, header.lid_size, header.aux_size];
+        let tiles = tile_bytes(tile_sizes)?;
+        header.log_sections();
 
         skip(reader, tiles + u64::from(header.animation_size))?;
         let palette = read_section(reader, header.palette_size.into())?;
@@ -88,6 +91,14 @@ impl<R: Read> GryParser<R> {
         let sprite_graphics = read_section(reader, header.sprite_graphics_size.into())?;
         let sprite_numbers = read_sprite_numbers(reader)?;
 
+        // Without the padding that `tiles` includes.
+        let graphics_size: u64 = tile_sizes.map(u64::from).iter().sum();
+        info!("* graphics info *");
+        info!(
+            "{graphics_size} bytes in {} pages {} images",
+            graphics_size / TILE_PAGE_SIZE,
+            graphics_size / u64::from(TILE_SIZE)
+        );
         info!(
             "{} sprites ({}) total: {} bytes",
             sprite_info.len(),
@@ -156,13 +167,16 @@ fn read_header(reader: &mut impl Read) -> Result<GryHeader, StyleError> {
 }
 
 impl GryHeader {
-    fn log(&self) {
+    fn log_tiles(&self) {
         info!(
             "Block textures: S {} L {} A {}",
             self.side_size / TILE_SIZE,
             self.lid_size / TILE_SIZE,
             self.aux_size / TILE_SIZE
         );
+    }
+
+    fn log_sections(&self) {
         info!(
             "Anim size: {} palette size: {} remap size: {} remap-index size: {}",
             self.animation_size, self.palette_size, self.remap_tables_size, self.remap_index_size

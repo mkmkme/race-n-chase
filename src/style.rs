@@ -2,7 +2,7 @@
 
 use std::io::{self, Read};
 
-use log::{debug, warn};
+use log::{debug, info, warn};
 use thiserror::Error;
 
 use crate::{
@@ -380,7 +380,12 @@ pub(crate) fn tile_bytes(sizes: [u32; 3]) -> Result<u64, StyleError> {
     if sizes.iter().any(|size| size % TILE_SIZE != 0) {
         return Err(StyleError::InvalidTileSizes);
     }
-    Ok(sizes.iter().sum::<u64>().next_multiple_of(4 * TILE_SIZE))
+    let tiles = sizes.iter().sum::<u64>();
+    let padded = tiles.next_multiple_of(4 * TILE_SIZE);
+    if padded != tiles {
+        info!("adjusting aux-block by {}", padded - tiles);
+    }
+    Ok(padded)
 }
 
 /// Where a sprite's pixels are and which clut colours them.
