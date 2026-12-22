@@ -1,6 +1,8 @@
 use glam::Vec3;
 use main_error::MainResult;
-use miniquad::{date, window, EventHandler, KeyCode, KeyMods, PassAction, RenderingBackend};
+use miniquad::{
+    date, window, Backend, EventHandler, KeyCode, KeyMods, PassAction, RenderingBackend,
+};
 use race_n_chase::{
     font::{Font, FontParser},
     map::{parse_map, Map},
@@ -9,6 +11,7 @@ use race_n_chase::{
 
 mod camera;
 mod city;
+mod city_map;
 mod city_mesh;
 mod hud;
 mod keys;
@@ -35,6 +38,7 @@ use self::{
 use crate::{
     assets::Assets,
     color::Color,
+    geometry::Size,
     messages::Messages,
     window::{viewer_config, viewport, ResizeRedraw},
 };
@@ -105,6 +109,7 @@ pub fn run(city: &str) -> MainResult {
             hud,
             map,
             camera: Camera::new(INITIAL_POSITION),
+            shows_map: false,
             last_moved: None,
             resize_redraw: ResizeRedraw::default(),
         })
@@ -127,6 +132,8 @@ struct Viewer {
     hud: Hud,
     map: Map,
     camera: Camera,
+    /// Whether the map covers the city. The camera stands still then.
+    shows_map: bool,
     /// When the camera last moved by itself, unless it has come to rest.
     last_moved: Option<f64>,
     resize_redraw: ResizeRedraw,
@@ -135,7 +142,21 @@ struct Viewer {
 impl Viewer {
     fn set_view(&mut self, view: View) {
         self.camera.view = view;
-        window::set_cursor_grab(view == View::Free);
+        self.update_cursor();
+    }
+
+    fn toggle_map(&mut self) {
+        self.shows_map = !self.shows_map;
+        self.update_cursor();
+        self.hud.resume(date::now());
+    }
+
+    fn mouse_turns_camera(&self) -> bool {
+        self.camera.view == View::Free && !self.shows_map
+    }
+
+    fn update_cursor(&self) {
+        window::set_cursor_grab(self.mouse_turns_camera());
     }
 
     fn print_position(&self) {
@@ -147,6 +168,27 @@ impl Viewer {
             info!("direction: {x}, {y}, {z}");
         }
     }
+
+    /// Draw the city as the camera sees it, with everything in front.
+    fn draw_view(&mut self, viewport: Size, backend: Backend) {
+        let graphics = self.graphics.as_mut();
+        let view_projection = self.camera.view_projection(viewport, backend);
+        self.city.draw(graphics, view_projection);
+        self.objects.draw(graphics, view_projection);
+        self.arrow_painter
+            .draw(graphics, view_projection, &self.road_arrows);
+        for outlines in [&self.bounding_boxes, &self.texture_borders] {
+            self.outline_painter
+                .draw(graphics, view_projection, outlines);
+        }
+        self.hud.draw(
+            graphics,
+            viewport,
+            &self.map,
+            self.camera.position,
+            date::now(),
+        );
+    }
 }
 
 impl EventHandler for Viewer {
@@ -156,7 +198,7 @@ impl EventHandler for Viewer {
             .last_moved
             .map_or(FIRST_FRAME_TIME, |last_moved| now - last_moved)
             .clamp(0.0, LONGEST_FRAME_TIME);
-        let moved = self.camera.advance(elapsed as f32, &self.map);
+        let moved = !self.shows_map && self.camera.advance(elapsed as f32, &self.map);
         self.last_moved = moved.then_some(now);
         let Self {
             graphics,
@@ -178,25 +220,15 @@ impl EventHandler for Viewer {
             return;
         };
         let graphics = self.graphics.as_mut();
-        let view_projection = self
-            .camera
-            .view_projection(viewport, graphics.info().backend);
+        let backend = graphics.info().backend;
         graphics.begin_default_pass(PassAction::clear_color(0.0, 0.0, 0.0, 1.0));
-        self.city.draw(graphics, view_projection);
-        self.objects.draw(graphics, view_projection);
-        self.arrow_painter
-            .draw(graphics, view_projection, &self.road_arrows);
-        for outlines in [&self.bounding_boxes, &self.texture_borders] {
-            self.outline_painter
-                .draw(graphics, view_projection, outlines);
+        if self.shows_map {
+            self.city
+                .draw(graphics, city_map::view_projection(viewport, backend));
+        } else {
+            self.draw_view(viewport, backend);
         }
-        self.hud.draw(
-            graphics,
-            viewport,
-            &self.map,
-            self.camera.position,
-            date::now(),
-        );
+        let graphics = self.graphics.as_mut();
         graphics.end_render_pass();
         graphics.commit_frame();
         self.resize_redraw.frame_drawn();
@@ -207,7 +239,7 @@ impl EventHandler for Viewer {
     }
 
     fn char_event(&mut self, character: char, _modifiers: KeyMods, repeat: bool) {
-        if character == '?' && !repeat {
+        if character == '?' && !repeat && !self.shows_map {
             self.hud.toggle_help();
             window::schedule_update();
         }
@@ -215,7 +247,11 @@ impl EventHandler for Viewer {
 
     fn key_down_event(&mut self, key: KeyCode, _modifiers: KeyMods, repeat: bool) {
         match key {
-            KeyCode::Escape => {
+            KeyCode::F6 if !repeat => self.toggle_map(),
+            KeyCode::Escape if self.shows_map && !repeat => self.toggle_map(),
+            _ if self.shows_map => return,
+            // Closing the map with a long press must not quit as well.
+            KeyCode::Escape if !repeat => {
                 window::quit();
                 return;
             }
@@ -256,7 +292,7 @@ impl EventHandler for Viewer {
     }
 
     fn raw_mouse_motion(&mut self, right: f32, down: f32) {
-        if self.camera.view == View::Free {
+        if self.mouse_turns_camera() {
             self.camera.turn(right, down);
             window::schedule_update();
         }
@@ -270,7 +306,7 @@ impl EventHandler for Viewer {
     }
 
     fn window_restored_event(&mut self) {
-        window::set_cursor_grab(self.camera.view == View::Free);
+        self.update_cursor();
     }
 }
 

@@ -62,6 +62,12 @@ impl Hud {
         self.help.toggle();
     }
 
+    /// Leave out the time since the last frame, in which nothing was drawn, from
+    /// the frame rate. `now` is in seconds.
+    pub fn resume(&mut self, now: f64) {
+        self.frame_counter = FrameCounter::new(now);
+    }
+
     /// Draw a frame for a camera at `position`. `now` is in seconds.
     pub fn draw(
         &mut self,
