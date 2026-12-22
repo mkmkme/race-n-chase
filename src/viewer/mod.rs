@@ -66,12 +66,12 @@ pub fn run(city: &str) -> MainResult {
         let objects = Objects::new(
             graphics.as_mut(),
             &assets.placed_objects.atlas,
-            &assets.placed_objects.sprites,
+            [assets.placed_objects.sprites.as_slice()],
         );
         let pedestrian_sprites = Objects::new(
             graphics.as_mut(),
             &assets.pedestrian_sprites.atlas,
-            &assets.pedestrian_sprites.sprites,
+            assets.pedestrian_sprites.sprites.chunks(1),
         );
         let outline_painter = OverlayPainter::new(graphics.as_mut(), &OUTLINES);
         let arrow_painter = OverlayPainter::new(graphics.as_mut(), &ARROWS);
@@ -220,10 +220,13 @@ impl Viewer {
         let graphics = self.graphics.as_mut();
         let view_projection = self.camera.view_projection(viewport, backend);
         self.city.draw(graphics, view_projection);
-        self.objects.draw(graphics, view_projection);
+        self.objects.draw(graphics, view_projection, 0);
         if let Some(pedestrian) = &self.pedestrian {
-            self.pedestrian_sprites
-                .draw(graphics, view_projection * pedestrian.transform());
+            self.pedestrian_sprites.draw(
+                graphics,
+                view_projection * pedestrian.transform(),
+                pedestrian.sprite(),
+            );
         }
         self.arrow_painter
             .draw(graphics, view_projection, &self.road_arrows);

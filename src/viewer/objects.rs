@@ -32,11 +32,17 @@ impl Uniforms for ObjectUniforms {
 pub struct Objects {
     pipeline: ShaderPipeline<ObjectUniforms>,
     atlas: TextureId,
-    sprites: QuadMesh,
+    groups: Vec<QuadMesh>,
 }
 
 impl Objects {
-    pub fn new(graphics: &mut dyn RenderingBackend, atlas: &SpriteAtlas, sprites: &[Quad]) -> Self {
+    /// Takes the sprites in groups, each of which is drawn on its own. Miniquad
+    /// cannot draw a part of a mesh on Metal.
+    pub fn new<'a>(
+        graphics: &mut dyn RenderingBackend,
+        atlas: &SpriteAtlas,
+        groups: impl IntoIterator<Item = &'a [Quad]>,
+    ) -> Self {
         let pipeline = ShaderPipeline::new(
             graphics,
             &SHADER,
@@ -53,15 +59,22 @@ impl Objects {
         );
 
         let atlas = new_sharp_texture(graphics, atlas.size(), atlas.pixels());
-        let sprites = QuadMesh::new(graphics, sprites);
+        let groups = groups
+            .into_iter()
+            .map(|sprites| QuadMesh::new(graphics, sprites))
+            .collect();
         Self {
             pipeline,
             atlas,
-            sprites,
+            groups,
         }
     }
 
-    pub fn draw(&self, graphics: &mut dyn RenderingBackend, view_projection: Mat4) {
+    /// Draw the group with number `group`, counted from 0.
+    pub fn draw(&self, graphics: &mut dyn RenderingBackend, view_projection: Mat4, group: usize) {
+        let Some(sprites) = self.groups.get(group) else {
+            return;
+        };
         self.pipeline.apply(graphics);
         self.pipeline.set_uniforms(
             graphics,
@@ -69,11 +82,13 @@ impl Objects {
                 view_projection: view_projection.to_cols_array(),
             },
         );
-        self.sprites.draw(graphics, &[self.atlas]);
+        sprites.draw(graphics, &[self.atlas]);
     }
 
     pub fn delete(&self, graphics: &mut dyn RenderingBackend) {
-        self.sprites.delete(graphics);
+        for sprites in &self.groups {
+            sprites.delete(graphics);
+        }
         graphics.delete_texture(self.atlas);
         self.pipeline.delete(graphics);
     }

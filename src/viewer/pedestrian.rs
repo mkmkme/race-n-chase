@@ -1,3 +1,5 @@
+use std::{iter, ops::Range};
+
 use glam::{Mat4, Quat, Vec3};
 use miniquad::KeyCode;
 use race_n_chase::{
@@ -13,6 +15,11 @@ use crate::sprite_cache::SpriteIdentifier;
 
 /// The pedestrian sprite of someone who stands still.
 const STANDING: u16 = 98;
+/// The pedestrian sprites of someone who walks. OpenGTA leaves out the last one,
+/// although the second half mirrors the first.
+const WALKING: Range<u16> = 0..8;
+/// How many sprites are shown per second, as in OpenGTA.
+const ANIMATION_SPEED: f32 = 7.0;
 /// How far pedestrians are above the ground, in blocks, as in OpenGTA.
 const ELEVATION: f32 = 0.1;
 /// In blocks per second, as in OpenGTA.
@@ -59,6 +66,9 @@ pub struct Pedestrian {
     rotation: f32,
     walk: Option<Walk>,
     turn: Option<Turn>,
+    /// For how many seconds they have walked without standing still. Walking
+    /// backwards takes time off again.
+    walked: f32,
 }
 
 impl Pedestrian {
@@ -69,6 +79,7 @@ impl Pedestrian {
             rotation: 0.0,
             walk: None,
             turn: None,
+            walked: 0.0,
         }
     }
 
@@ -101,12 +112,15 @@ impl Pedestrian {
             None => {}
         }
         if let Some(walk) = self.walk {
-            let step = self.heading() * seconds * WALKING_SPEED;
-            let position = match walk {
-                Walk::Forwards => self.position + step,
-                Walk::Backwards => self.position - step,
+            let forwards = match walk {
+                Walk::Forwards => seconds,
+                Walk::Backwards => -seconds,
             };
-            self.position = on_ground(position, map);
+            self.walked += forwards;
+            let step = self.heading() * forwards * WALKING_SPEED;
+            self.position = on_ground(self.position + step, map);
+        } else {
+            self.walked = 0.0;
         }
         self.walk.is_some() || self.turn.is_some()
     }
@@ -114,6 +128,15 @@ impl Pedestrian {
     /// Moves the sprite to where the pedestrian is.
     pub fn transform(&self) -> Mat4 {
         Mat4::from_rotation_translation(Quat::from_rotation_y(self.rotation), self.position)
+    }
+
+    /// Which of the [`PedestrianSprites`] shows what they do.
+    pub fn sprite(&self) -> usize {
+        if self.walk.is_none() {
+            return 0;
+        }
+        let frame = (self.walked * ANIMATION_SPEED).floor() as i32;
+        1 + frame.rem_euclid(WALKING.len() as i32) as usize
     }
 
     fn heading(&self) -> Vec3 {
@@ -130,19 +153,23 @@ fn on_ground(position: Vec3, map: &Map) -> Vec3 {
 /// How pedestrians look.
 pub struct PedestrianSprites {
     pub atlas: SpriteAtlas,
-    /// Around the origin.
+    /// Around the origin: standing first, then the steps of walking.
     pub sprites: Vec<Quad>,
 }
 
 impl PedestrianSprites {
     pub fn new(style: &Style) -> Result<Self, StyleError> {
-        let standing =
-            SpriteIdentifier::base(style.sprite_numbers.reindex(STANDING, SpriteType::Ped));
-        let atlas = SpriteAtlas::new(style, [standing])?;
-        let sprites = atlas
-            .get(standing)
+        let ids: Vec<_> = iter::once(STANDING)
+            .chain(WALKING)
+            .map(|number| {
+                SpriteIdentifier::base(style.sprite_numbers.reindex(number, SpriteType::Ped))
+            })
+            .collect();
+        let atlas = SpriteAtlas::new(style, ids.iter().copied())?;
+        let sprites = ids
+            .iter()
+            .filter_map(|&id| atlas.get(id))
             .map(|sprite| flat_quad(Vec3::ZERO, Quat::IDENTITY, sprite.size, sprite.area))
-            .into_iter()
             .collect();
         Ok(Self { atlas, sprites })
     }
