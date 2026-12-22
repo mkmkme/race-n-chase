@@ -1,4 +1,4 @@
-use race_n_chase::g24parser::{DeltaSet, REMAPS_PER_CAR};
+use race_n_chase::style::{DeltaSet, REMAPS_PER_CAR};
 
 /// The first of the four deltas that open each door: the two doors a car
 /// can have, and the same two mirrored to its other side.

@@ -5,7 +5,7 @@ use std::{
 
 use main_error::{MainError, MainResult};
 use miniquad::{FilterMode, MipmapFilterMode, RenderingBackend, TextureId};
-use race_n_chase::g24parser::{DeltaSet, G24Style, SpriteBitmap};
+use race_n_chase::style::{DeltaSet, SpriteBitmap, Style};
 
 use crate::geometry::Size;
 
@@ -13,7 +13,7 @@ use crate::geometry::Size;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct SpriteIdentifier {
     pub index: u16,
-    /// A palette from the style's car remap table.
+    /// One of a car's remaps.
     pub remap: Option<u16>,
     pub deltas: DeltaSet,
 }
@@ -61,7 +61,7 @@ pub struct SpriteCache {
 impl SpriteCache {
     // Decode the first sprite before opening the window so startup errors
     // can still be returned to the command line.
-    pub fn load_bitmap(style: &G24Style, id: SpriteIdentifier) -> Result<SpriteBitmap, MainError> {
+    pub fn load_bitmap(style: &Style, id: SpriteIdentifier) -> Result<SpriteBitmap, MainError> {
         let SpriteIdentifier {
             index,
             remap,
@@ -96,7 +96,7 @@ impl SpriteCache {
     pub fn load(
         &mut self,
         graphics: &mut dyn RenderingBackend,
-        style: &G24Style,
+        style: &Style,
         id: SpriteIdentifier,
     ) -> MainResult {
         if let Entry::Vacant(entry) = self.textures.entry(id) {

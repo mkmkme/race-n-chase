@@ -5,7 +5,10 @@ use std::{
 };
 
 use main_error::MainResult;
-use race_n_chase::g24parser::{DeltaSet, G24Parser, SpriteBitmap};
+use race_n_chase::{
+    g24parser::G24Parser,
+    style::{DeltaSet, SpriteBitmap},
+};
 
 use crate::assets::Assets;
 

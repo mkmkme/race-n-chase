@@ -5,7 +5,8 @@ use miniquad::{date, window, EventHandler, KeyCode, KeyMods, PassAction, Renderi
 use race_n_chase::{
     font::{Font, FontParser},
     fxt::parse_fxt_reader,
-    g24parser::{CarInfo, G24Parser, G24Style, SpriteType},
+    g24parser::G24Parser,
+    style::{CarInfo, SpriteType, Style},
 };
 
 mod line;
@@ -130,7 +131,7 @@ struct SpritePlayer {
     graphics: Box<dyn RenderingBackend>,
     quad: TexturedQuad,
     lines: Lines,
-    style: G24Style,
+    style: Style,
     cache: SpriteCache,
     sprite_type: SpriteType,
     frame_offset: u16,
@@ -256,7 +257,7 @@ impl SpritePlayer {
                 index: self.car_sprite_index(car),
                 remap: car_sprite
                     .remap()
-                    .map(|remap| car.first_remap + u16::from(remap)),
+                    .map(|remap| car.remaps[usize::from(remap)]),
                 deltas: car_sprite.deltas(),
             },
             extent: [car.width, car.depth, car.height]
