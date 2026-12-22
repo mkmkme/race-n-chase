@@ -4,6 +4,23 @@ pub const CORNERS_PER_QUAD: usize = 4;
 /// The two triangles of a quad.
 const QUAD_INDICES: [u16; 6] = [0, 1, 2, 0, 2, 3];
 
+/// A buffer that stays as it is. Miniquad's Metal backend keeps 30 copies of every
+/// buffer. It fills all of them if it gets the contents right away, but only one if
+/// they come later, and those that are never written take no memory.
+fn new_static_buffer<T>(
+    graphics: &mut dyn RenderingBackend,
+    buffer_type: BufferType,
+    contents: &[T],
+) -> BufferId {
+    let buffer = graphics.new_buffer(
+        buffer_type,
+        BufferUsage::Immutable,
+        BufferSource::empty::<T>(contents.len()),
+    );
+    graphics.buffer_update(buffer, BufferSource::slice(contents));
+    buffer
+}
+
 /// How quads are split into triangles. This is the same for all of them, so
 /// several [`QuadVertices`] can share it.
 pub struct QuadIndices(BufferId);
@@ -18,10 +35,10 @@ impl QuadIndices {
         let indices: Vec<u16> = (0..quads)
             .flat_map(|quad| QUAD_INDICES.map(|corner| (quad * CORNERS_PER_QUAD) as u16 + corner))
             .collect();
-        Self(graphics.new_buffer(
+        Self(new_static_buffer(
+            graphics,
             BufferType::IndexBuffer,
-            BufferUsage::Immutable,
-            BufferSource::slice(&indices),
+            &indices,
         ))
     }
 
@@ -40,11 +57,7 @@ impl QuadVertices {
     /// Takes the corners of each quad in turn, going around it.
     pub fn new<V>(graphics: &mut dyn RenderingBackend, corners: &[V]) -> Self {
         Self {
-            buffer: graphics.new_buffer(
-                BufferType::VertexBuffer,
-                BufferUsage::Immutable,
-                BufferSource::slice(corners),
-            ),
+            buffer: new_static_buffer(graphics, BufferType::VertexBuffer, corners),
             index_count: (corners.len() / CORNERS_PER_QUAD * QUAD_INDICES.len()) as i32,
         }
     }
