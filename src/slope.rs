@@ -110,13 +110,17 @@ impl Slope {
     /// A wall of the block, counterclockwise as seen from outside. The slope
     /// cuts off its tile rather than squeeze it. There is no wall below an
     /// edge that is at the bottom of the block.
+    ///
+    /// The game's maps expect the east walls of slopes 41 and 42, which rise to
+    /// the north and south over a whole block, to mirror their tiles.
     pub fn wall(self, side: Side) -> Option<[Corner; 4]> {
         let [left, right] = side.ends();
+        let mirrored = side == Side::East && matches!(self.0, 41 | 42);
         let corner = |(x, y), u, height| Corner {
             x,
             y,
             height,
-            u,
+            u: if mirrored { 1.0 - u } else { u },
             v: 1.0 - height,
         };
         let left_height = self.height_at(left.0, left.1);
