@@ -1,15 +1,20 @@
-use crate::geometry::{Rect, Size};
+use crate::{
+    geometry::{Rect, Size},
+    shader_pipeline::{Shader, ShaderPipeline, Uniforms},
+};
 use miniquad::{
-    Backend, BlendFactor, BlendState, BlendValue, BufferId, BufferLayout, BufferSource, BufferType,
-    BufferUsage, Equation, Pipeline, PipelineParams, RenderingBackend, ShaderId, ShaderMeta,
-    ShaderSource, TextureId, UniformBlockLayout, UniformDesc, UniformType, UniformsSource,
-    VertexAttribute, VertexFormat,
+    BlendFactor, BlendState, BlendValue, BufferId, BufferSource, BufferType, BufferUsage, Equation,
+    PipelineParams, RenderingBackend, TextureId, UniformType, VertexAttribute, VertexFormat,
 };
 
 const QUAD_INDICES: [u16; 6] = [0, 1, 2, 0, 2, 3];
-const GLSL_VERTEX: &str = include_str!("shaders/textured_quad.vert");
-const GLSL_FRAGMENT: &str = include_str!("shaders/textured_quad.frag");
-const MSL: &str = include_str!("shaders/textured_quad.metal");
+const SHADER: Shader = Shader {
+    name: "textured quad",
+    glsl_vertex: include_str!("shaders/textured_quad.vert"),
+    glsl_fragment: include_str!("shaders/textured_quad.frag"),
+    metal: include_str!("shaders/textured_quad.metal"),
+    textures: &["quad_texture"],
+};
 
 #[repr(C)]
 struct Vertex {
@@ -17,40 +22,30 @@ struct Vertex {
     uv: [f32; 2],
 }
 
+#[repr(C)]
+struct TexturedQuadUniforms {
+    rect: [f32; 4],
+}
+
+impl Uniforms for TexturedQuadUniforms {
+    const FIELDS: &'static [(&'static str, UniformType)] = &[("rect", UniformType::Float4)];
+}
+
 pub struct TexturedQuad {
-    shader: ShaderId,
-    pipeline: Pipeline,
+    pipeline: ShaderPipeline<TexturedQuadUniforms>,
     vertices: BufferId,
     indices: BufferId,
 }
 
 impl TexturedQuad {
     pub fn new(graphics: &mut dyn RenderingBackend) -> Self {
-        let source = match graphics.info().backend {
-            Backend::OpenGl => ShaderSource::Glsl {
-                vertex: GLSL_VERTEX,
-                fragment: GLSL_FRAGMENT,
-            },
-            Backend::Metal => ShaderSource::Msl { program: MSL },
-        };
-        let shader = graphics
-            .new_shader(
-                source,
-                ShaderMeta {
-                    images: vec!["quad_texture".to_owned()],
-                    uniforms: UniformBlockLayout {
-                        uniforms: vec![UniformDesc::new("rect", UniformType::Float4)],
-                    },
-                },
-            )
-            .expect("Failed to compile the textured quad shader");
-        let pipeline = graphics.new_pipeline(
-            &[BufferLayout::default()],
+        let pipeline = ShaderPipeline::new(
+            graphics,
+            &SHADER,
             &[
                 VertexAttribute::new("in_position", VertexFormat::Float2),
                 VertexAttribute::new("in_uv", VertexFormat::Float2),
             ],
-            shader,
             PipelineParams {
                 color_blend: Some(BlendState::new(
                     Equation::Add,
@@ -89,7 +84,6 @@ impl TexturedQuad {
             BufferSource::slice(&QUAD_INDICES),
         );
         Self {
-            shader,
             pipeline,
             vertices,
             indices,
@@ -104,16 +98,16 @@ impl TexturedQuad {
         rect: Rect,
     ) {
         let rect = rect.to_clip_space(viewport);
-        graphics.apply_pipeline(&self.pipeline);
+        self.pipeline.apply(graphics);
         graphics.apply_bindings_from_slice(&[self.vertices], self.indices, &[texture]);
-        graphics.apply_uniforms(UniformsSource::table(&rect));
+        self.pipeline
+            .set_uniforms(graphics, &TexturedQuadUniforms { rect });
         graphics.draw(0, QUAD_INDICES.len() as i32, 1);
     }
 
     pub fn delete(&self, graphics: &mut dyn RenderingBackend) {
         graphics.delete_buffer(self.vertices);
         graphics.delete_buffer(self.indices);
-        graphics.delete_pipeline(self.pipeline);
-        graphics.delete_shader(self.shader);
+        self.pipeline.delete(graphics);
     }
 }

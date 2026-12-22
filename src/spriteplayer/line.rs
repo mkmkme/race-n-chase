@@ -1,63 +1,51 @@
 use miniquad::{
-    Backend, BlendFactor, BlendState, BlendValue, BufferId, BufferLayout, BufferSource, BufferType,
-    BufferUsage, Equation, Pipeline, PipelineParams, RenderingBackend, ShaderId, ShaderMeta,
-    ShaderSource, UniformBlockLayout, UniformDesc, UniformType, UniformsSource, VertexAttribute,
-    VertexFormat,
+    BlendFactor, BlendState, BlendValue, BufferId, BufferSource, BufferType, BufferUsage, Equation,
+    PipelineParams, RenderingBackend, UniformType, VertexAttribute, VertexFormat,
 };
 
 use crate::{
     color::Color,
     geometry::{Point, Rect, Size},
+    shader_pipeline::{Shader, ShaderPipeline, Uniforms},
 };
 
-const GLSL_VERTEX: &str = include_str!("shaders/line.vert");
-const GLSL_FRAGMENT: &str = include_str!("shaders/line.frag");
-const MSL: &str = include_str!("shaders/line.metal");
+const SHADER: Shader = Shader {
+    name: "line",
+    glsl_vertex: include_str!("shaders/line.vert"),
+    glsl_fragment: include_str!("shaders/line.frag"),
+    metal: include_str!("shaders/line.metal"),
+    textures: &[],
+};
 
 /// Miniquad's Metal backend always draws triangles, so lines are thin quads.
 const QUAD: [[f32; 2]; 4] = [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]];
 const QUAD_INDICES: [u16; 6] = [0, 1, 2, 0, 2, 3];
 
 #[repr(C)]
-struct Uniforms {
+struct LineUniforms {
     rect: [f32; 4],
     color: [f32; 4],
 }
 
+impl Uniforms for LineUniforms {
+    const FIELDS: &'static [(&'static str, UniformType)] = &[
+        ("rect", UniformType::Float4),
+        ("color", UniformType::Float4),
+    ];
+}
+
 pub struct Lines {
-    shader: ShaderId,
-    pipeline: Pipeline,
+    pipeline: ShaderPipeline<LineUniforms>,
     vertices: BufferId,
     indices: BufferId,
 }
 
 impl Lines {
     pub fn new(graphics: &mut dyn RenderingBackend) -> Self {
-        let source = match graphics.info().backend {
-            Backend::OpenGl => ShaderSource::Glsl {
-                vertex: GLSL_VERTEX,
-                fragment: GLSL_FRAGMENT,
-            },
-            Backend::Metal => ShaderSource::Msl { program: MSL },
-        };
-        let shader = graphics
-            .new_shader(
-                source,
-                ShaderMeta {
-                    images: vec![],
-                    uniforms: UniformBlockLayout {
-                        uniforms: vec![
-                            UniformDesc::new("rect", UniformType::Float4),
-                            UniformDesc::new("color", UniformType::Float4),
-                        ],
-                    },
-                },
-            )
-            .expect("Failed to compile the line shader");
-        let pipeline = graphics.new_pipeline(
-            &[BufferLayout::default()],
+        let pipeline = ShaderPipeline::new(
+            graphics,
+            &SHADER,
             &[VertexAttribute::new("in_position", VertexFormat::Float2)],
-            shader,
             PipelineParams {
                 color_blend: Some(BlendState::new(
                     Equation::Add,
@@ -78,7 +66,6 @@ impl Lines {
             BufferSource::slice(&QUAD_INDICES),
         );
         Self {
-            shader,
             pipeline,
             vertices,
             indices,
@@ -131,20 +118,19 @@ impl Lines {
         rect: Rect,
         color: Color,
     ) {
-        graphics.apply_pipeline(&self.pipeline);
+        self.pipeline.apply(graphics);
         graphics.apply_bindings_from_slice(&[self.vertices], self.indices, &[]);
-        let uniforms = Uniforms {
+        let uniforms = LineUniforms {
             rect: rect.to_clip_space(viewport),
             color: color.to_array(),
         };
-        graphics.apply_uniforms(UniformsSource::table(&uniforms));
+        self.pipeline.set_uniforms(graphics, &uniforms);
         graphics.draw(0, QUAD_INDICES.len() as i32, 1);
     }
 
     pub fn delete(&self, graphics: &mut dyn RenderingBackend) {
         graphics.delete_buffer(self.vertices);
         graphics.delete_buffer(self.indices);
-        graphics.delete_pipeline(self.pipeline);
-        graphics.delete_shader(self.shader);
+        self.pipeline.delete(graphics);
     }
 }
