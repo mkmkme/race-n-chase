@@ -16,6 +16,7 @@ mod keys;
 mod objects;
 mod obstacles;
 mod overlay;
+mod parked_car;
 mod pedestrian;
 mod placed_objects;
 mod quad_mesh;
@@ -32,6 +33,7 @@ use self::{
     hud::Hud,
     objects::Objects,
     overlay::{Overlay, OverlayPainter, ARROWS, OUTLINES},
+    parked_car::ParkedCar,
     pedestrian::Pedestrian,
     placed_objects::PlacedObjects,
     tile_animations::TileAnimations,
@@ -80,6 +82,7 @@ pub fn run(city: &str) -> MainResult {
         let PlacedObjects {
             sprite_borders,
             bounding_boxes,
+            parked_cars,
             ..
         } = assets.placed_objects;
         Box::new(Viewer {
@@ -100,6 +103,7 @@ pub fn run(city: &str) -> MainResult {
             lines,
             hud,
             map: assets.map,
+            parked_cars,
             camera: Camera::new(INITIAL_POSITION),
             shows_map: false,
             last_moved: None,
@@ -129,6 +133,7 @@ struct Viewer {
     lines: Lines,
     hud: Hud,
     map: Map,
+    parked_cars: Vec<ParkedCar>,
     camera: Camera,
     /// Whether the map covers the city. The camera stands still then.
     shows_map: bool,
@@ -171,7 +176,7 @@ impl Viewer {
         let Some(pedestrian) = &mut self.pedestrian else {
             return self.camera.advance(seconds, &self.map);
         };
-        let pedestrian_moved = pedestrian.advance(seconds, &self.map);
+        let pedestrian_moved = pedestrian.advance(seconds, &self.map, &self.parked_cars);
         let above = pedestrian.position + Vec3::Y * HEIGHT_ABOVE_PEDESTRIAN;
         self.camera.follow(above, seconds) || pedestrian_moved
     }

@@ -4,7 +4,7 @@ use race_n_chase::{
     slope::Side,
 };
 
-use super::pedestrian::ELEVATION;
+use super::{parked_car::ParkedCar, pedestrian::ELEVATION};
 
 /// How far pedestrians stay away from what is in their way, in blocks, as in
 /// OpenGTA.
@@ -29,7 +29,19 @@ fn is_passable(style_number: u8, tile: u8) -> bool {
 
 /// How far somebody at `position` gets who takes `step` along the ground. They
 /// slide along what is in their way.
-pub fn walk(map: &Map, position: Vec3, step: Vec3) -> Vec3 {
+pub fn walk(map: &Map, cars: &[ParkedCar], position: Vec3, step: Vec3) -> Vec3 {
+    let step = cars
+        .iter()
+        .fold(step, |step, car| car.limit(position, step));
+    let end = walk_along_walls(map, position, step);
+    // Sliding along one thing can lead into another.
+    if cars.iter().any(|car| car.blocks(position, end)) {
+        return position;
+    }
+    end
+}
+
+fn walk_along_walls(map: &Map, position: Vec3, step: Vec3) -> Vec3 {
     let mut end = position;
     let block = end.x.floor();
     end.x += step.x;

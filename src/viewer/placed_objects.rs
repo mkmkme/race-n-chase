@@ -7,6 +7,7 @@ use race_n_chase::{
 };
 
 use super::{
+    parked_car::ParkedCar,
     quad_mesh::{flat_quad, Quad, PIXELS_PER_BLOCK},
     sprite_atlas::SpriteAtlas,
 };
@@ -38,6 +39,7 @@ pub struct PlacedObjects {
     /// The bottoms and tops of the boxes that objects take up, whether they are
     /// visible or not.
     pub bounding_boxes: Vec<Quad>,
+    pub parked_cars: Vec<ParkedCar>,
 }
 
 impl PlacedObjects {
@@ -46,10 +48,12 @@ impl PlacedObjects {
             map.objects.iter().partition(|object| object.is_car());
         // NYC has some cars twice.
         let mut parking_spots = HashSet::new();
-        let cars = cars
+        let cars: Vec<_> = cars
             .into_iter()
             .filter(|car| parking_spots.insert((car.x, car.y)))
-            .filter_map(|car| PlacedObject::car(car, style));
+            .filter_map(|car| PlacedObject::car(car, style))
+            .collect();
+        let parked_cars = cars.iter().map(PlacedObject::parked_car).collect();
         let placed: Vec<_> = objects
             .into_iter()
             .filter_map(|object| PlacedObject::object(object, style))
@@ -73,6 +77,7 @@ impl PlacedObjects {
             sprites,
             sprite_borders,
             bounding_boxes,
+            parked_cars,
         })
     }
 }
@@ -161,6 +166,13 @@ impl PlacedObject {
     fn quad(&self, size: Size, elevation: f32, uv: Rect) -> Quad {
         let center = self.position + Vec3::Y * elevation;
         flat_quad(center, self.rotation, size, uv)
+    }
+
+    /// The object as something in the way of pedestrians.
+    fn parked_car(&self) -> ParkedCar {
+        let Size { width, height } = self.footprint;
+        let size = Vec3::new(width, self.depth, height) / PIXELS_PER_BLOCK;
+        ParkedCar::new(self.position, self.rotation, size)
     }
 
     /// The bottom and top of the object's box, which starts at the object and,

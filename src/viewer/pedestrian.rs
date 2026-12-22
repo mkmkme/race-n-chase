@@ -9,6 +9,7 @@ use race_n_chase::{
 
 use super::{
     obstacles,
+    parked_car::ParkedCar,
     quad_mesh::{flat_quad, Quad},
     sprite_atlas::SpriteAtlas,
 };
@@ -126,7 +127,7 @@ impl Pedestrian {
     }
 
     /// Walk, turn and fall for some seconds. Returns whether there was any of that.
-    pub fn advance(&mut self, seconds: f32, map: &Map) -> bool {
+    pub fn advance(&mut self, seconds: f32, map: &Map, cars: &[ParkedCar]) -> bool {
         let angle = seconds * TURNING_SPEED;
         match self.turn {
             Some(Turn::Left) => self.rotation += angle,
@@ -147,7 +148,7 @@ impl Pedestrian {
             // As in OpenGTA, they move their legs in the air but get nowhere.
             if self.fall_speed.is_none() {
                 let step = self.heading() * forwards * speed;
-                self.position = obstacles::walk(map, self.position, step);
+                self.position = obstacles::walk(map, cars, self.position, step);
             }
         } else {
             self.walked = 0.0;
