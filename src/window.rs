@@ -1,7 +1,23 @@
-use miniquad::conf::{AppleGfxApi, Conf, Platform};
+use miniquad::{
+    conf::{AppleGfxApi, Conf, Platform},
+    window,
+};
 
-pub const WIDTH: i32 = 640;
-pub const HEIGHT: i32 = 480;
+use crate::geometry::Size;
+
+const WIDTH: i32 = 640;
+const HEIGHT: i32 = 480;
+
+/// The current size of the window in points, or `None` if it has no area to
+/// draw on.
+pub fn viewport() -> Option<Size> {
+    let (width, height) = window::screen_size();
+    let size = Size {
+        width: width / window::dpi_scale(),
+        height: height / window::dpi_scale(),
+    };
+    (size.width > 0.0 && size.height > 0.0).then_some(size)
+}
 
 pub fn viewer_config(title: &str) -> Conf {
     Conf {

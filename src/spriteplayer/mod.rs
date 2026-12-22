@@ -21,7 +21,7 @@ use crate::{
     geometry::{Point, Rect, Size},
     sprite_cache::{SpriteCache, SpriteIdentifier},
     textured_quad::TexturedQuad,
-    window::viewer_config,
+    window::{viewer_config, viewport},
 };
 
 const MESSAGES_FILENAME: &str = "ENGLISH.FXT";
@@ -332,13 +332,9 @@ impl EventHandler for SpritePlayer {
     }
 
     fn draw(&mut self) {
-        let (width, height) = window::screen_size();
-        let width = width / window::dpi_scale();
-        let height = height / window::dpi_scale();
-        if width <= 0.0 || height <= 0.0 {
+        let Some(viewport) = viewport() else {
             return;
-        }
-        let viewport = Size { width, height };
+        };
         let shown = self.shown();
         let graphics = self.graphics.as_mut();
         let Color {
@@ -354,7 +350,7 @@ impl EventHandler for SpritePlayer {
         let scale_at = |depth: f32| {
             (NEAR_PLANE..=FAR_PLANE).contains(&depth).then(|| {
                 let visible_world_height = 2.0 * depth * (VERTICAL_FOV.to_radians() / 2.0).tan();
-                height / (visible_world_height * PIXELS_PER_WORLD_UNIT)
+                viewport.height / (visible_world_height * PIXELS_PER_WORLD_UNIT)
             })
         };
         let depth = self.camera_height - PED_ELEVATION;

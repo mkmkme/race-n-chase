@@ -5,9 +5,9 @@ use race_n_chase::font::{Font, FontParser};
 use crate::{
     assets::Assets,
     font_renderer::FontRenderer,
-    geometry::{Point, Size},
+    geometry::Point,
     textured_quad::TexturedQuad,
-    window::{viewer_config, HEIGHT, WIDTH},
+    window::{viewer_config, viewport},
 };
 
 const TEXT: &str = "HELLO 1234567890 Hello !";
@@ -42,12 +42,11 @@ impl EventHandler for DisplayFont {
     fn update(&mut self) {}
 
     fn draw(&mut self) {
+        let Some(viewport) = viewport() else {
+            return;
+        };
         let graphics = self.graphics.as_mut();
         graphics.begin_default_pass(PassAction::clear_color(0.0, 0.0, 0.0, 1.0));
-        let viewport = Size {
-            width: WIDTH as f32,
-            height: HEIGHT as f32,
-        };
         self.label
             .draw(graphics, &self.quad, viewport, TEXT_POSITION);
         graphics.end_render_pass();
