@@ -24,6 +24,7 @@ pub(crate) const GRY_REMAPS_OFFSET: usize = 94;
 const DOOR_INFO_SIZE: usize = 8;
 pub(crate) const OBJECT_INFO_SIZE: usize = 20;
 const MAX_DOORS: i16 = 2;
+const BARRIER_STATUS: i8 = 3;
 /// How many alternative colours a style stores for each car.
 pub const REMAPS_PER_CAR: u8 = 12;
 
@@ -251,10 +252,21 @@ impl CarInfo {
             _ => "",
         }
     }
+
+    /// The category that the car's sprite is in.
+    pub fn sprite_type(&self) -> SpriteType {
+        match self.vehicle_type {
+            0 => SpriteType::Bus,
+            3 => SpriteType::Bike,
+            8 => SpriteType::Train,
+            _ => SpriteType::Car,
+        }
+    }
 }
 
 /// The record of a kind of object that a map can place. The names follow
-/// OpenGTA; it does not say what the status is or how `aux` is used.
+/// OpenGTA; it does not say what the status is or how `aux` is used. Objects
+/// of status 3 are barriers.
 #[derive(Debug)]
 pub struct ObjectInfo {
     pub width: u32,
@@ -284,6 +296,12 @@ impl ObjectInfo {
             status: record[18].cast_signed(),
             into_count: record[19],
         }
+    }
+
+    /// Whether to draw objects of this kind. Barriers all have the sprite of a
+    /// tyre, but are up to three blocks long and one block high.
+    pub fn is_visible(&self) -> bool {
+        self.status != BARRIER_STATUS
     }
 }
 

@@ -9,12 +9,18 @@ use race_n_chase::{
 mod camera;
 mod city;
 mod city_mesh;
+mod objects;
+mod placed_objects;
+mod quad_mesh;
+mod sprite_atlas;
 mod tile_animations;
 mod tile_atlas;
 
 use self::{
     camera::{Camera, Flight, View},
     city::City,
+    objects::Objects,
+    placed_objects::PlacedObjects,
     tile_animations::TileAnimations,
     tile_atlas::TileAtlas,
 };
@@ -32,7 +38,7 @@ const FIRST_FRAME_TIME: f64 = 1.0 / 60.0;
 const LONGEST_FRAME_TIME: f64 = 0.1;
 
 pub fn run(city: &str) -> MainResult {
-    let (map, atlas, animations, pieces) = {
+    let (map, atlas, animations, pieces, placed_objects) = {
         let mut assets = Assets::new()?;
         let map_filename = format!("{city}.CMP");
         info!("loading map: {map_filename}");
@@ -43,15 +49,18 @@ pub fn run(city: &str) -> MainResult {
         let atlas = TileAtlas::new(&style)?;
         let animations = TileAnimations::new(&style, &atlas)?;
         let pieces = city_mesh::build(&map, &atlas)?;
-        (map, atlas, animations, pieces)
+        let placed_objects = PlacedObjects::new(&map, &style)?;
+        (map, atlas, animations, pieces, placed_objects)
     };
 
     miniquad::start(viewer_config("Viewer"), move || {
         let mut graphics = window::new_rendering_backend();
         let city = City::new(graphics.as_mut(), &atlas, &pieces);
+        let objects = Objects::new(graphics.as_mut(), &placed_objects);
         Box::new(Viewer {
             graphics,
             city,
+            objects,
             animations,
             started: date::now(),
             map,
@@ -66,6 +75,7 @@ pub fn run(city: &str) -> MainResult {
 struct Viewer {
     graphics: Box<dyn RenderingBackend>,
     city: City,
+    objects: Objects,
     animations: TileAnimations,
     started: f64,
     map: Map,
@@ -116,6 +126,7 @@ impl EventHandler for Viewer {
             .view_projection(viewport, graphics.info().backend);
         graphics.begin_default_pass(PassAction::clear_color(0.0, 0.0, 0.0, 1.0));
         self.city.draw(graphics, view_projection);
+        self.objects.draw(graphics, view_projection);
         graphics.end_render_pass();
         graphics.commit_frame();
         self.resize_redraw.frame_drawn();
@@ -176,5 +187,6 @@ impl EventHandler for Viewer {
 impl Drop for Viewer {
     fn drop(&mut self) {
         self.city.delete(self.graphics.as_mut());
+        self.objects.delete(self.graphics.as_mut());
     }
 }

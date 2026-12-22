@@ -108,15 +108,6 @@ pub fn run(style_filename: &str) -> MainResult {
     Ok(())
 }
 
-fn car_sprite_type(car: &CarInfo) -> SpriteType {
-    match car.vehicle_type {
-        0 => SpriteType::Bus,
-        3 => SpriteType::Bike,
-        8 => SpriteType::Train,
-        _ => SpriteType::Car,
-    }
-}
-
 /// What the player shows: a sprite with the box around it and, for a car,
 /// its first door.
 struct Shown {
@@ -185,7 +176,7 @@ impl SpritePlayer {
     fn car_sprite_index(&self, car: &CarInfo) -> u16 {
         self.style
             .sprite_numbers
-            .reindex(car.sprite_number, car_sprite_type(car))
+            .reindex(car.sprite_number, car.sprite_type())
     }
 
     /// Loads the texture of whatever is shown now and redraws.

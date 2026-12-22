@@ -118,7 +118,8 @@ impl SpriteCache {
     }
 }
 
-fn scale2x(bitmap: &SpriteBitmap) -> Vec<[u8; 4]> {
+/// Double a sprite's size, rounding off diagonal edges.
+pub fn scale2x(bitmap: &SpriteBitmap) -> Vec<[u8; 4]> {
     let width = usize::from(bitmap.width);
     let height = usize::from(bitmap.height);
     let padded_width = width.next_power_of_two();
