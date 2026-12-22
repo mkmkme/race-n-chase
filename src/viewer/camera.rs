@@ -26,6 +26,9 @@ const FALLING_SPEED: f32 = 2.5;
 const ORBITING_SPEED: f32 = 0.6;
 /// How far in front of the camera the point that it circles is, in blocks.
 const ORBIT_RADIUS: f32 = SQRT_2;
+/// How fast the camera goes up or down after what it follows, in blocks per
+/// second. In OpenGTA this depends on the frame rate: at 500 fps it is as fast.
+const FOLLOWING_SPEED: f32 = 2.0;
 /// How close the camera gets to the ground, in blocks.
 const GROUND_CLEARANCE: f32 = 0.3;
 
@@ -126,6 +129,16 @@ impl Camera {
         }
         self.position.y = self.position.y.max(ground + GROUND_CLEARANCE);
         before != (self.position, self.yaw)
+    }
+
+    /// Go to `target` in some seconds: at once across the city, but only slowly up
+    /// or down. Returns whether the camera did move.
+    pub fn follow(&mut self, target: Vec3, seconds: f32) -> bool {
+        let before = self.position;
+        self.position = target
+            .with_y(before.y)
+            .move_towards(target, seconds * FOLLOWING_SPEED);
+        before != self.position
     }
 
     /// Where the free view looks.

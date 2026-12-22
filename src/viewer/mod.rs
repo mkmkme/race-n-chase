@@ -51,7 +51,7 @@ const OVERVIEW_POSITION: Vec3 = Vec3::new(128.0, 230.0, 128.0);
 const HEIGHT_ABOVE_PEDESTRIAN: f32 = 5.0;
 /// How long the first frame of a movement is taken to be, in seconds.
 const FIRST_FRAME_TIME: f64 = 1.0 / 60.0;
-/// Longer frames, in seconds, slow the camera down rather than make it jump.
+/// Longer frames, in seconds, slow movements down rather than make them jump.
 const LONGEST_FRAME_TIME: f64 = 0.1;
 
 pub fn run(city: &str) -> MainResult {
@@ -131,7 +131,7 @@ struct Viewer {
     camera: Camera,
     /// Whether the map covers the city. The camera stands still then.
     shows_map: bool,
-    /// When the camera last moved by itself, unless it has come to rest.
+    /// When the camera or the pedestrian last moved, unless both are at rest.
     last_moved: Option<f64>,
     resize_redraw: ResizeRedraw,
 }
@@ -163,6 +163,38 @@ impl Viewer {
         self.camera.position = pedestrian.position + Vec3::Y * HEIGHT_ABOVE_PEDESTRIAN;
         self.set_view(View::TopDown);
         self.pedestrian = Some(pedestrian);
+    }
+
+    /// Move on by some seconds. Returns whether anything did move.
+    fn advance(&mut self, seconds: f32) -> bool {
+        let Some(pedestrian) = &mut self.pedestrian else {
+            return self.camera.advance(seconds, &self.map);
+        };
+        let pedestrian_moved = pedestrian.advance(seconds, &self.map);
+        let above = pedestrian.position + Vec3::Y * HEIGHT_ABOVE_PEDESTRIAN;
+        self.camera.follow(above, seconds) || pedestrian_moved
+    }
+
+    fn move_camera(&mut self, key: KeyCode, repeat: bool) {
+        match key {
+            KeyCode::Left => self.camera.position += Vec3::NEG_X,
+            KeyCode::Right => self.camera.position += Vec3::X,
+            KeyCode::Up => self.camera.position += Vec3::NEG_Z,
+            KeyCode::Down => self.camera.position += Vec3::Z,
+            KeyCode::Equal => self.camera.position += Vec3::Y,
+            KeyCode::Minus => self.camera.position += Vec3::NEG_Y,
+            KeyCode::X => self.set_view(View::Free),
+            KeyCode::Z => self.set_view(View::TopDown),
+            KeyCode::T => {
+                self.camera.position = OVERVIEW_POSITION;
+                self.set_view(View::TopDown);
+            }
+            KeyCode::W => self.camera.flight = Some(Flight::Forwards),
+            KeyCode::S => self.camera.flight = Some(Flight::Backwards),
+            KeyCode::R if !repeat => self.camera.orbiting = !self.camera.orbiting,
+            KeyCode::G if !repeat => self.camera.gravity = !self.camera.gravity,
+            _ => {}
+        }
     }
 
     fn mouse_turns_camera(&self) -> bool {
@@ -217,7 +249,7 @@ impl EventHandler for Viewer {
             .last_moved
             .map_or(FIRST_FRAME_TIME, |last_moved| now - last_moved)
             .clamp(0.0, LONGEST_FRAME_TIME);
-        let moved = !self.shows_map && self.camera.advance(elapsed as f32, &self.map);
+        let moved = !self.shows_map && self.advance(elapsed as f32);
         self.last_moved = moved.then_some(now);
         let Self {
             graphics,
@@ -285,25 +317,13 @@ impl EventHandler for Viewer {
                 self.print_position();
                 return;
             }
-            // The camera stays above the pedestrian.
-            _ if self.pedestrian.is_some() => return,
-            KeyCode::Left => self.camera.position += Vec3::NEG_X,
-            KeyCode::Right => self.camera.position += Vec3::X,
-            KeyCode::Up => self.camera.position += Vec3::NEG_Z,
-            KeyCode::Down => self.camera.position += Vec3::Z,
-            KeyCode::Equal => self.camera.position += Vec3::Y,
-            KeyCode::Minus => self.camera.position += Vec3::NEG_Y,
-            KeyCode::X => self.set_view(View::Free),
-            KeyCode::Z => self.set_view(View::TopDown),
-            KeyCode::T => {
-                self.camera.position = OVERVIEW_POSITION;
-                self.set_view(View::TopDown);
+            _ => {
+                if let Some(pedestrian) = &mut self.pedestrian {
+                    pedestrian.key_down(key);
+                } else {
+                    self.move_camera(key, repeat);
+                }
             }
-            KeyCode::W => self.camera.flight = Some(Flight::Forwards),
-            KeyCode::S => self.camera.flight = Some(Flight::Backwards),
-            KeyCode::R if !repeat => self.camera.orbiting = !self.camera.orbiting,
-            KeyCode::G if !repeat => self.camera.gravity = !self.camera.gravity,
-            _ => return,
         }
         window::schedule_update();
     }
@@ -311,6 +331,9 @@ impl EventHandler for Viewer {
     fn key_up_event(&mut self, key: KeyCode, _modifiers: KeyMods) {
         if matches!(key, KeyCode::W | KeyCode::S) {
             self.camera.flight = None;
+        }
+        if let Some(pedestrian) = &mut self.pedestrian {
+            pedestrian.key_up(key);
         }
     }
 
@@ -344,6 +367,9 @@ impl EventHandler for Viewer {
     // focus. Another window gets the mouse then, and the release of any key.
     fn window_minimized_event(&mut self) {
         self.camera.flight = None;
+        if let Some(pedestrian) = &mut self.pedestrian {
+            pedestrian.stop();
+        }
         window::set_cursor_grab(false);
     }
 
