@@ -2,6 +2,7 @@ use glam::Vec3;
 use main_error::MainResult;
 use miniquad::{date, window, EventHandler, KeyCode, KeyMods, PassAction, RenderingBackend};
 use race_n_chase::{
+    font::{Font, FontParser},
     map::{parse_map, Map},
     style::parse_style,
 };
@@ -9,6 +10,8 @@ use race_n_chase::{
 mod camera;
 mod city;
 mod city_mesh;
+mod hud;
+mod keys;
 mod objects;
 mod outlines;
 mod placed_objects;
@@ -17,9 +20,11 @@ mod sprite_atlas;
 mod tile_animations;
 mod tile_atlas;
 
+pub use self::keys::keys_help;
 use self::{
     camera::{Camera, Flight, View},
     city::City,
+    hud::Hud,
     objects::Objects,
     outlines::{OutlinePainter, Outlines},
     placed_objects::PlacedObjects,
@@ -29,6 +34,7 @@ use self::{
 use crate::{
     assets::Assets,
     color::Color,
+    messages::Messages,
     window::{viewer_config, viewport, ResizeRedraw},
 };
 
@@ -41,7 +47,7 @@ const FIRST_FRAME_TIME: f64 = 1.0 / 60.0;
 const LONGEST_FRAME_TIME: f64 = 0.1;
 
 pub fn run(city: &str) -> MainResult {
-    let (map, atlas, animations, pieces, placed_objects) = {
+    let (map, atlas, animations, pieces, placed_objects, font, messages) = {
         let mut assets = Assets::new()?;
         let map_filename = format!("{city}.CMP");
         info!("loading map: {map_filename}");
@@ -53,11 +59,24 @@ pub fn run(city: &str) -> MainResult {
         let animations = TileAnimations::new(&style, &atlas)?;
         let pieces = city_mesh::build(&map, &atlas)?;
         let placed_objects = PlacedObjects::new(&map, &style)?;
-        (map, atlas, animations, pieces, placed_objects)
+        let messages = Messages::load(&mut assets)?;
+        let font = Font::new(&mut FontParser::from_reader(assets.open("F_MTEXT.FON")?))?;
+        (
+            map,
+            atlas,
+            animations,
+            pieces,
+            placed_objects,
+            font,
+            messages,
+        )
     };
 
+    let city_name = city.to_owned();
     miniquad::start(viewer_config("Viewer"), move || {
         let mut graphics = window::new_rendering_backend();
+        let now = date::now();
+        let hud = Hud::new(graphics.as_mut(), font, messages, now);
         let city = City::new(graphics.as_mut(), &atlas, &pieces);
         let objects = Objects::new(graphics.as_mut(), &placed_objects);
         let outline_painter = OutlinePainter::new(graphics.as_mut());
@@ -68,13 +87,15 @@ pub fn run(city: &str) -> MainResult {
         } = placed_objects;
         Box::new(Viewer {
             graphics,
+            city_name,
             city,
             objects,
             outline_painter,
             bounding_boxes: Outlines::hidden(bounding_boxes, Color::BOUNDING_BOX),
             texture_borders: Outlines::hidden(sprite_borders, Color::TEXTURE_BORDER),
             animations,
-            started: date::now(),
+            started: now,
+            hud,
             map,
             camera: Camera::new(INITIAL_POSITION),
             last_moved: None,
@@ -86,6 +107,7 @@ pub fn run(city: &str) -> MainResult {
 
 struct Viewer {
     graphics: Box<dyn RenderingBackend>,
+    city_name: String,
     city: City,
     objects: Objects,
     outline_painter: OutlinePainter,
@@ -93,6 +115,7 @@ struct Viewer {
     texture_borders: Outlines,
     animations: TileAnimations,
     started: f64,
+    hud: Hud,
     map: Map,
     camera: Camera,
     /// When the camera last moved by itself, unless it has come to rest.
@@ -104,6 +127,16 @@ impl Viewer {
     fn set_view(&mut self, view: View) {
         self.camera.view = view;
         window::set_cursor_grab(view == View::Free);
+    }
+
+    fn print_position(&self) {
+        let Vec3 { x, y, z } = self.camera.position;
+        info!("{}: {}", self.city_name, self.hud.district());
+        info!("position: {x}, {y}, {z}");
+        if self.camera.view == View::Free {
+            let Vec3 { x, y, z } = self.camera.direction();
+            info!("direction: {x}, {y}, {z}");
+        }
     }
 }
 
@@ -146,6 +179,13 @@ impl EventHandler for Viewer {
             self.outline_painter
                 .draw(graphics, view_projection, outlines);
         }
+        self.hud.draw(
+            graphics,
+            viewport,
+            &self.map,
+            self.camera.position,
+            date::now(),
+        );
         graphics.end_render_pass();
         graphics.commit_frame();
         self.resize_redraw.frame_drawn();
@@ -153,6 +193,13 @@ impl EventHandler for Viewer {
 
     fn resize_event(&mut self, _width: f32, _height: f32) {
         self.resize_redraw.window_resized();
+    }
+
+    fn char_event(&mut self, character: char, _modifiers: KeyMods, repeat: bool) {
+        if character == '?' && !repeat {
+            self.hud.toggle_help();
+            window::schedule_update();
+        }
     }
 
     fn key_down_event(&mut self, key: KeyCode, _modifiers: KeyMods, repeat: bool) {
@@ -173,6 +220,10 @@ impl EventHandler for Viewer {
             KeyCode::S => self.camera.flight = Some(Flight::Backwards),
             KeyCode::F2 if !repeat => self.bounding_boxes.toggle(self.graphics.as_mut()),
             KeyCode::F3 if !repeat => self.texture_borders.toggle(self.graphics.as_mut()),
+            KeyCode::P if !repeat => {
+                self.print_position();
+                return;
+            }
             KeyCode::R if !repeat => self.camera.orbiting = !self.camera.orbiting,
             KeyCode::G if !repeat => self.camera.gravity = !self.camera.gravity,
             _ => return,
@@ -212,5 +263,6 @@ impl Drop for Viewer {
         self.bounding_boxes.delete(self.graphics.as_mut());
         self.texture_borders.delete(self.graphics.as_mut());
         self.outline_painter.delete(self.graphics.as_mut());
+        self.hud.delete(self.graphics.as_mut());
     }
 }

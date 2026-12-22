@@ -67,6 +67,10 @@ impl HelpOverlay {
         overlay
     }
 
+    pub fn is_visible(&self) -> bool {
+        self.visible
+    }
+
     pub fn toggle(&mut self) {
         self.visible = !self.visible;
     }

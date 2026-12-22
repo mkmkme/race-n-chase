@@ -90,11 +90,14 @@ fn cli() -> Command {
                 .after_help(spriteplayer::keys_help()),
         )
         .subcommand(
-            Command::new("viewer").about("Display a city").arg(
-                arg!(--city <NAME> "City to show")
-                    .value_parser(viewer::CITIES)
-                    .default_value(viewer::CITIES[0]),
-            ),
+            Command::new("viewer")
+                .about("Display a city")
+                .arg(
+                    arg!(--city <NAME> "City to show")
+                        .value_parser(viewer::CITIES)
+                        .default_value(viewer::CITIES[0]),
+                )
+                .after_help(viewer::keys_help()),
         )
 }
 

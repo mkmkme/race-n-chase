@@ -129,7 +129,7 @@ impl Camera {
     }
 
     /// Where the free view looks.
-    fn direction(&self) -> Vec3 {
+    pub fn direction(&self) -> Vec3 {
         self.heading() * self.pitch.cos() + Vec3::Y * self.pitch.sin()
     }
 

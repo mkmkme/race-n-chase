@@ -447,6 +447,24 @@ impl Sector {
         covers(self.x, self.width, x) && covers(self.y, self.height, y)
     }
 
+    /// The key of the FXT message for the part of the district that a column is
+    /// in, such as `ne` for the northeast. The parts divide it into nine.
+    pub fn part_key(&self, x: u8, y: u8) -> &'static str {
+        let third = |start: u8, length: u8, position: u8| {
+            let offset = u16::from(position.saturating_sub(start));
+            let length = u16::from(length);
+            if offset * 3 <= length {
+                0
+            } else if offset * 3 < length * 2 {
+                1
+            } else {
+                2
+            }
+        };
+        [["nw", "n", "ne"], ["w", "c", "e"], ["sw", "s", "se"]][third(self.y, self.height, y)]
+            [third(self.x, self.width, x)]
+    }
+
     fn area(&self) -> u16 {
         u16::from(self.width) * u16::from(self.height)
     }
