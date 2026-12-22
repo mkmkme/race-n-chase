@@ -26,7 +26,12 @@ const ANIMATION_SPEED: f32 = 7.0;
 const ELEVATION: f32 = 0.1;
 /// How far above a pedestrian the ground can be, in blocks. In a long frame, a
 /// step at the top of a slope can end below the bridge that the slope leads to.
-const STEP_HEIGHT: f32 = 0.1;
+const STEP_UP: f32 = 0.1;
+/// How far down pedestrians step without falling, in blocks, as in OpenGTA.
+const STEP_DOWN: f32 = 0.2;
+/// How fast a fall gets faster, in blocks per second squared. In OpenGTA this
+/// depends on the frame rate: at 60 fps it is the same.
+const GRAVITY: f32 = 30.0;
 /// In blocks per second, as in OpenGTA.
 const WALKING_SPEED: f32 = 1.0;
 /// In blocks per second, as in OpenGTA.
@@ -78,18 +83,21 @@ pub struct Pedestrian {
     /// For how many seconds they have walked or run without standing still. Walking
     /// backwards takes time off again.
     walked: f32,
+    /// In blocks per second, while they fall.
+    fall_speed: Option<f32>,
 }
 
 impl Pedestrian {
     /// Stands on the ground below `position`.
     pub fn below(position: Vec3, map: &Map) -> Self {
         Self {
-            position: on_ground(position, map),
+            position: position.with_y(standing_height(position, map)),
             rotation: 0.0,
             walk: None,
             turn: None,
             runs: false,
             walked: 0.0,
+            fall_speed: None,
         }
     }
 
@@ -116,7 +124,7 @@ impl Pedestrian {
         self.turn = None;
     }
 
-    /// Walk and turn for some seconds. Returns whether there was any of that.
+    /// Walk, turn and fall for some seconds. Returns whether there was any of that.
     pub fn advance(&mut self, seconds: f32, map: &Map) -> bool {
         let angle = seconds * TURNING_SPEED;
         match self.turn {
@@ -135,12 +143,33 @@ impl Pedestrian {
             } else {
                 WALKING_SPEED
             };
-            let step = self.heading() * forwards * speed;
-            self.position = on_ground(self.position + step, map);
+            // As in OpenGTA, they move their legs in the air but get nowhere.
+            if self.fall_speed.is_none() {
+                self.position += self.heading() * forwards * speed;
+            }
         } else {
             self.walked = 0.0;
         }
-        self.walk.is_some() || self.turn.is_some()
+        self.follow_ground(seconds, map);
+        self.walk.is_some() || self.turn.is_some() || self.fall_speed.is_some()
+    }
+
+    /// Stay on the ground, or fall for some seconds if it is too far below.
+    fn follow_ground(&mut self, seconds: f32, map: &Map) {
+        let standing_height = standing_height(self.position, map);
+        if self.fall_speed.is_none() && self.position.y - standing_height <= STEP_DOWN {
+            self.position.y = standing_height;
+            return;
+        }
+        let speed_before = self.fall_speed.unwrap_or(0.0);
+        let speed = speed_before + seconds * GRAVITY;
+        self.position.y -= seconds * (speed_before + speed) / 2.0;
+        if self.position.y > standing_height {
+            self.fall_speed = Some(speed);
+        } else {
+            self.position.y = standing_height;
+            self.fall_speed = None;
+        }
     }
 
     /// Moves the sprite to where the pedestrian is.
@@ -171,10 +200,9 @@ impl Pedestrian {
     }
 }
 
-/// Where somebody stands on the ground below `position`.
-fn on_ground(position: Vec3, map: &Map) -> Vec3 {
-    let ground = map.ground_below(position.x, position.z, position.y + STEP_HEIGHT);
-    position.with_y(ground + ELEVATION)
+/// How high somebody is who stands on the ground below `position`.
+fn standing_height(position: Vec3, map: &Map) -> f32 {
+    map.ground_below(position.x, position.z, position.y + STEP_UP) + ELEVATION
 }
 
 /// How pedestrians look.
