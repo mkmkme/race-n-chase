@@ -57,18 +57,13 @@ impl Palette {
         Ok(Self(palette))
     }
 
-    fn apply(&self, data: &Vec<u8>) -> Vec<u8> {
+    fn apply(&self, data: &[u8]) -> Vec<u8> {
         let mut result = Vec::with_capacity(data.len() * 4);
-        for &idx in data {
-            let idx = idx as usize * 3;
-            result.push(self.0[idx]);
-            result.push(self.0[idx + 1]);
-            result.push(self.0[idx + 2]);
-            if idx == 0 {
-                result.push(0);
-            } else {
-                result.push(0xff);
-            }
+        for &index in data {
+            let start = usize::from(index) * 3;
+            result.extend_from_slice(&self.0[start..start + 3]);
+            // The first color is transparent.
+            result.push(if index == 0 { 0 } else { 0xff });
         }
         result
     }
