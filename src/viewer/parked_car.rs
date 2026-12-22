@@ -94,7 +94,7 @@ impl ParkedCar {
 pub struct CarPainter(SpritePainter);
 
 impl CarPainter {
-    /// `sprites` has one for each car, then the one of all wrecks.
+    /// `sprites` has one for each car, then one for the wreck of each.
     pub fn new(graphics: &mut dyn RenderingBackend, sprites: SpriteSet) -> Self {
         Self(SpritePainter::new(graphics, sprites))
     }
@@ -106,7 +106,11 @@ impl CarPainter {
         cars: &[ParkedCar],
     ) {
         for (index, car) in cars.iter().enumerate() {
-            let sprite = if car.is_wreck() { cars.len() } else { index };
+            let sprite = if car.is_wreck() {
+                cars.len() + index
+            } else {
+                index
+            };
             self.0.draw(
                 graphics,
                 view_projection,

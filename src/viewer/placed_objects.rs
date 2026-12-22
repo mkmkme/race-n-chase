@@ -29,8 +29,11 @@ const FULL_TURN: f32 = 1024.0;
 /// The `remap` of a car that keeps the colours of its sprite. The numbers after
 /// it stand for the remaps of its model.
 const PLAIN_CAR: u8 = 128;
-/// The sprite of every car that exploded, as in OpenGTA.
-const WRECK: u16 = 0;
+/// The sprites of burnt-out buses, motorcycles and other cars. That they belong to
+/// these is a guess from their looks. OpenGTA has the last one for all cars.
+const BUS_WRECK: u16 = 3;
+const MOTORCYCLE_WRECK: u16 = 5;
+const CAR_WRECK: u16 = 0;
 
 /// The objects and parked cars of a city.
 pub struct PlacedObjects {
@@ -38,7 +41,7 @@ pub struct PlacedObjects {
     pub atlas: SpriteAtlas,
     /// Where those are, from the topmost of those at the same height.
     pub sprites: Vec<Quad>,
-    /// One for each car, then the one of all wrecks.
+    /// One for each car, then one for the wreck of each.
     pub car_sprites: SpriteSet,
     /// The edges of the sprites, including the cars.
     pub sprite_borders: Vec<Quad>,
@@ -75,8 +78,8 @@ impl PlacedObjects {
                 ))
             })
             .unzip();
-        let wreck = SpriteIdentifier::base(style.sprite_numbers.reindex(WRECK, SpriteType::WCar));
-        let car_sprites = cars.iter().filter_map(|car| car.sprite).chain([wreck]);
+        let wrecks = cars.iter().filter_map(|car| car.wreck);
+        let car_sprites = cars.iter().filter_map(|car| car.sprite).chain(wrecks);
         let car_sprites = SpriteSet::new(style, car_sprites)?;
         let car_borders = cars.iter().zip(car_sprites.sprites());
         sprite_borders.extend(car_borders.map(|(car, sprite)| car.border(sprite.size)));
@@ -103,6 +106,8 @@ struct PlacedObject {
     rotation: Quat,
     /// `None` if the object is invisible.
     sprite: Option<SpriteIdentifier>,
+    /// What is left once it explodes, if it is a car.
+    wreck: Option<SpriteIdentifier>,
     /// The size of the object, not of its sprite, in pixels.
     footprint: Size,
     /// In pixels.
@@ -122,6 +127,7 @@ impl PlacedObject {
             position: Vec3::new(x, f32::from(MAP_HEIGHT) - z + ELEVATION, y),
             rotation: Quat::from_rotation_y(f32::from(object.rotation) / FULL_TURN * TAU),
             sprite,
+            wreck: None,
             footprint,
             depth,
         }
@@ -152,9 +158,10 @@ impl PlacedObject {
             warn!("The style has no car model {}", car.kind);
             return None;
         };
+        let sprite_type = info.sprite_type();
         let index = style
             .sprite_numbers
-            .reindex(info.sprite_number, info.sprite_type());
+            .reindex(info.sprite_number, sprite_type);
         let remap = car
             .remap
             .checked_sub(PLAIN_CAR + 1)
@@ -167,7 +174,16 @@ impl PlacedObject {
             width: f32::from(info.width),
             height: f32::from(info.height),
         };
-        let car = Self::new(car, Some(sprite), footprint, f32::from(info.depth));
+        let wreck = match sprite_type {
+            SpriteType::Bus => BUS_WRECK,
+            SpriteType::Bike => MOTORCYCLE_WRECK,
+            _ => CAR_WRECK,
+        };
+        let wreck = SpriteIdentifier::base(style.sprite_numbers.reindex(wreck, SpriteType::WCar));
+        let car = Self {
+            wreck: Some(wreck),
+            ..Self::new(car, Some(sprite), footprint, f32::from(info.depth))
+        };
         let parked_car = car.parked_car(info.damageable);
         Some((car, parked_car))
     }
