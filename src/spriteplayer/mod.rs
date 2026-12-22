@@ -107,16 +107,6 @@ pub fn run(style_filename: &str) -> MainResult {
     Ok(())
 }
 
-fn vehicle_type_name(vehicle_type: u8) -> &'static str {
-    match vehicle_type {
-        0 => "bus",
-        3 => "motorcycle",
-        4 => "car",
-        8 => "train",
-        _ => "",
-    }
-}
-
 fn car_sprite_type(car: &CarInfo) -> SpriteType {
     match car.vehicle_type {
         0 => SpriteType::Bus,
@@ -234,7 +224,7 @@ impl SpritePlayer {
                     );
                     format!(
                         "{} model: {} name: {name}",
-                        vehicle_type_name(car.vehicle_type),
+                        car.vehicle_type_name(),
                         self.car_model
                     )
                 }

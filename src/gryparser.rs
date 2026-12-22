@@ -17,8 +17,6 @@ const REMAP_TABLES_SIZE: usize = COLOR_COUNT * COLOR_COUNT;
 const TILE_SIZE: u32 = 4096;
 const TILE_PAGE_SIZE: u64 = 65536;
 const OBJECT_INFO_SIZE: u32 = 20;
-/// Where a car record lists its remap tables.
-const CAR_REMAPS_OFFSET: usize = 94;
 
 /// Parses the 8-bit styles, whose sprites all share one palette.
 pub struct GryParser<R>(BufReader<R>);
@@ -84,8 +82,8 @@ impl<R: Read> GryParser<R> {
             reader,
             u64::from(header.remap_index_size) + u64::from(header.object_info_size),
         )?;
-        let cars = read_car_info(reader, header.car_info_size, |_, record| {
-            array::from_fn(|remap| record[CAR_REMAPS_OFFSET + remap].into())
+        let cars = read_car_info(reader, header.car_info_size, |_, remaps| {
+            remaps.map(u16::from)
         })?;
         let sprite_info = read_sprite_info(reader, header.sprite_info_size, sprite_place)?;
         let sprite_graphics = read_section(reader, header.sprite_graphics_size.into())?;
@@ -213,6 +211,7 @@ fn sprite_place(record: &[u8; 10]) -> SpritePlace {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::style::GRY_REMAPS_OFFSET;
 
     #[test]
     fn channels_expand_to_the_full_range() {
@@ -242,7 +241,7 @@ mod tests {
     /// A whole style file with one car and one 2x1 sprite.
     fn style_file() -> Vec<u8> {
         let mut car = vec![0; 174];
-        car[CAR_REMAPS_OFFSET..][..12].copy_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+        car[GRY_REMAPS_OFFSET..][..12].copy_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
         let sprite = [2, 1, 0, 0, 2, 0, 0, 0, 0, 0];
         let mut palette = vec![0; PALETTE_SIZE];
         palette[3..6].copy_from_slice(&[63, 0, 63]);

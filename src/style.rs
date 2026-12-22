@@ -1,6 +1,9 @@
 //! The parts that the G24 and GRY style formats share.
 
-use std::io::{self, Read};
+use std::{
+    array,
+    io::{self, Read},
+};
 
 use log::{debug, info, warn};
 use thiserror::Error;
@@ -15,6 +18,8 @@ const SPRITE_PAGE_SIDE: usize = 256;
 const SPRITE_TYPE_COUNT: usize = 21;
 pub(crate) const EXPECTED_SPRITE_NUMBER: u32 = (SPRITE_TYPE_COUNT * size_of::<u16>()) as u32;
 const CAR_INFO_SIZE: usize = 174;
+const HLS_REMAPS_OFFSET: usize = 22;
+pub(crate) const GRY_REMAPS_OFFSET: usize = 94;
 const DOOR_INFO_SIZE: usize = 8;
 const MAX_DOORS: i16 = 2;
 /// How many alternative colours a style stores for each car.
@@ -187,9 +192,12 @@ pub struct SpriteInfo {
 pub struct DoorInfo {
     pub x: i16,
     pub y: i16,
+    pub object: i16,
+    pub delta: i16,
 }
 
-/// A vehicle model's record from the car info section.
+/// A vehicle model's record from the car info section. The names follow
+/// OpenGTA; it does not say what the units are.
 #[derive(Debug)]
 pub struct CarInfo {
     pub width: i16,
@@ -197,11 +205,72 @@ pub struct CarInfo {
     pub depth: i16,
     /// Offset of the car's sprite within its vehicle type's category.
     pub sprite_number: u16,
+    pub weight: i16,
+    pub max_speed: i16,
+    pub min_speed: i16,
+    pub acceleration: i16,
+    pub braking: i16,
+    pub grip: i16,
+    pub handling: i16,
+    pub hls_remaps: [HlsRemap; REMAPS_PER_CAR as usize],
+    /// Remap tables of the GRY styles, which G24 ones store as well.
+    pub gry_remaps: [u8; REMAPS_PER_CAR as usize],
     pub vehicle_type: u8,
     pub model: u8,
-    /// The remaps that give the car its alternative colours.
+    pub turning: u8,
+    pub damageable: u8,
+    pub value: [u16; 4],
+    pub center_x: i8,
+    pub center_y: i8,
+    pub moment: u32,
+    pub physics: CarPhysics,
+    pub turn_ratio: i16,
+    pub drive_wheel_offset: i16,
+    pub steering_wheel_offset: i16,
+    pub convertible: u8,
+    pub engine: u8,
+    pub radio: u8,
+    pub horn: u8,
+    pub sound_function: u8,
+    pub fast_change: u8,
+    /// The remaps that give the car its alternative colours in this style.
     pub remaps: [u16; REMAPS_PER_CAR as usize],
     pub doors: Vec<DoorInfo>,
+}
+
+impl CarInfo {
+    /// OpenGTA's name for the vehicle type; empty for those it does not name.
+    pub fn vehicle_type_name(&self) -> &'static str {
+        match self.vehicle_type {
+            0 => "bus",
+            3 => "motorcycle",
+            4 => "car",
+            8 => "train",
+            _ => "",
+        }
+    }
+}
+
+/// How to change a car's hue, lightness and saturation.
+#[derive(Debug)]
+pub struct HlsRemap {
+    pub hue: i16,
+    pub lightness: i16,
+    pub saturation: i16,
+}
+
+/// The values of a car record that are stored as 16.16 fixed point.
+#[derive(Debug)]
+pub struct CarPhysics {
+    pub mass: f64,
+    pub thrust: f64,
+    pub tyre_adhesion_x: f64,
+    pub tyre_adhesion_y: f64,
+    pub hand_brake_friction: f64,
+    pub foot_brake_friction: f64,
+    pub front_brake_bias: f64,
+    pub back_end_slide: f64,
+    pub hand_brake_slide: f64,
 }
 
 pub struct SpriteBitmap {
@@ -458,11 +527,11 @@ pub(crate) fn read_sprite_info<const N: usize>(
 }
 
 /// Read the car records. `remaps` gives a car's remaps from its position in
-/// the section and its record.
+/// the section and its GRY remaps.
 pub(crate) fn read_car_info(
     reader: &mut impl Read,
     size: u32,
-    remaps: impl Fn(usize, &[u8; CAR_INFO_SIZE]) -> [u16; REMAPS_PER_CAR as usize],
+    remaps: impl Fn(usize, &[u8; REMAPS_PER_CAR as usize]) -> [u16; REMAPS_PER_CAR as usize],
 ) -> Result<Vec<CarInfo>, StyleError> {
     let mut section = reader.by_ref().take(u64::from(size));
     let mut cars = Vec::new();
@@ -471,6 +540,10 @@ pub(crate) fn read_car_info(
         let mut record = [0; CAR_INFO_SIZE];
         section.read_exact(&mut record)?;
         let i16_at = |offset: usize| i16::from_le_bytes([record[offset], record[offset + 1]]);
+        let u16_at = |offset: usize| i16_at(offset).cast_unsigned();
+        let i32_at =
+            |offset: usize| i32::from_le_bytes([0, 1, 2, 3].map(|byte| record[offset + byte]));
+        let fixed_at = |offset: usize| f64::from(i32_at(offset)) / 65536.0;
         let door_count = i16_at(172);
         // OpenGTA warns and ignores the doors, which leaves it reading
         // the rest of the section from the wrong place.
@@ -485,6 +558,8 @@ pub(crate) fn read_car_info(
             doors.push(DoorInfo {
                 y: i16::from_le_bytes([door[0], door[1]]),
                 x: i16::from_le_bytes([door[2], door[3]]),
+                object: i16::from_le_bytes([door[4], door[5]]),
+                delta: i16::from_le_bytes([door[6], door[7]]),
             });
         }
         debug!(
@@ -492,14 +567,57 @@ pub(crate) fn read_car_info(
             CAR_INFO_SIZE + doors.len() * DOOR_INFO_SIZE
         );
 
+        let gry_remaps = array::from_fn(|remap| record[GRY_REMAPS_OFFSET + remap]);
         cars.push(CarInfo {
             width: i16_at(0),
             height: i16_at(2),
             depth: i16_at(4),
-            sprite_number: u16::from_le_bytes([record[6], record[7]]),
+            sprite_number: u16_at(6),
+            weight: i16_at(8),
+            max_speed: i16_at(10),
+            min_speed: i16_at(12),
+            acceleration: i16_at(14),
+            braking: i16_at(16),
+            grip: i16_at(18),
+            handling: i16_at(20),
+            hls_remaps: array::from_fn(|remap| {
+                let offset = HLS_REMAPS_OFFSET + 6 * remap;
+                HlsRemap {
+                    hue: i16_at(offset),
+                    lightness: i16_at(offset + 2),
+                    saturation: i16_at(offset + 4),
+                }
+            }),
             vehicle_type: record[106],
             model: record[107],
-            remaps: remaps(cars.len(), &record),
+            turning: record[108],
+            damageable: record[109],
+            value: [110, 112, 114, 116].map(u16_at),
+            center_x: record[118].cast_signed(),
+            center_y: record[119].cast_signed(),
+            moment: i32_at(120).cast_unsigned(),
+            physics: CarPhysics {
+                mass: fixed_at(124),
+                thrust: fixed_at(128),
+                tyre_adhesion_x: fixed_at(132),
+                tyre_adhesion_y: fixed_at(136),
+                hand_brake_friction: fixed_at(140),
+                foot_brake_friction: fixed_at(144),
+                front_brake_bias: fixed_at(148),
+                back_end_slide: fixed_at(158),
+                hand_brake_slide: fixed_at(162),
+            },
+            turn_ratio: i16_at(152),
+            drive_wheel_offset: i16_at(154),
+            steering_wheel_offset: i16_at(156),
+            convertible: record[166],
+            engine: record[167],
+            radio: record[168],
+            horn: record[169],
+            sound_function: record[170],
+            fast_change: record[171],
+            remaps: remaps(cars.len(), &gry_remaps),
+            gry_remaps,
             doors,
         });
     }
