@@ -9,6 +9,7 @@ mod font_renderer;
 mod fxt2txt;
 mod g24_dumper;
 mod geometry;
+mod map_info;
 mod sprite_cache;
 mod spriteplayer;
 mod textured_quad;
@@ -59,6 +60,21 @@ fn cli() -> Command {
                 .arg(arg!(<FILE> "Font file"))
                 .arg_required_else_help(true),
         )
+        .subcommand(
+            Command::new("map-info")
+                .about("Print what a map contains, or the blocks at a position")
+                .arg(arg!(<FILE> "Map file"))
+                .arg(
+                    arg!([X] "Column to print, counted from the west")
+                        .value_parser(clap::value_parser!(u8))
+                        .requires("Y"),
+                )
+                .arg(
+                    arg!([Y] "Column to print, counted from the north")
+                        .value_parser(clap::value_parser!(u8)),
+                )
+                .arg_required_else_help(true),
+        )
         .subcommand(Command::new("display-font").about("Display a sample of the GTA bitmap font"))
         .subcommand(
             Command::new("spriteplayer")
@@ -95,6 +111,12 @@ fn main() -> MainResult {
         Some(("font-dump", sub_matches)) => {
             let path = sub_matches.get_one::<String>("FILE").expect("required");
             font_dump::run(path)
+        }
+        Some(("map-info", sub_matches)) => {
+            let path = sub_matches.get_one::<String>("FILE").expect("required");
+            let x = sub_matches.get_one::<u8>("X").copied();
+            let y = sub_matches.get_one::<u8>("Y").copied();
+            map_info::run(path, x.zip(y))
         }
         Some(("display-font", _)) => display_font::run(),
         Some(("spriteplayer", sub_matches)) => {
