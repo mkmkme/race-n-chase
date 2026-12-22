@@ -48,6 +48,29 @@ const DOOR_MARKER_COLOR: Color = Color::WHITE;
 /// Car records give their size in units of 1/128 of a world unit per side.
 const CAR_EXTENT_UNITS: f32 = 128.0;
 
+pub const KEYS_HELP: &str = "\
+Keys:
+  = -          zoom in / out
+  , .          previous / next frame
+  n m          previous / next sprite type
+  Tab          switch between a white and a black background
+  F2           toggle the bounding box
+  F3           toggle the sprite border
+  F5           start the animation at the current frame
+  F6           end the animation at the current frame
+  F7           play or stop the animation
+  F8           toggle car mode
+  Esc          quit
+
+In car mode:
+  , .          previous / next model
+  Shift + , .  previous / next model that exists
+  n m          previous / next remap
+  k l          previous / next delta (damage, door and siren stages)
+  Space        keep the current delta visible, or release it
+  1 2 3 4      open or close a door (if it exists)
+  s            toggle the siren (if it exists)";
+
 pub fn run(style_filename: &str) -> MainResult {
     let (style, first_sprite, bitmap, font, messages) = {
         let mut assets = Assets::new()?;
