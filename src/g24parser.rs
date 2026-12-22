@@ -609,4 +609,86 @@ mod tests {
         assert_eq!(numbers.count_by_type(SpriteType::Ferry), 2);
         assert_eq!(numbers.count_by_type(SpriteType::Speedo), 0);
     }
+
+    // Made-up values whose bytes all differ, so that mixed-up fields or bytes
+    // fail the tests.
+    const CAR_WIDTH: i16 = 0x0102;
+    const CAR_HEIGHT: i16 = 0x0304;
+    const CAR_DEPTH: i16 = 0x0506;
+    const CAR_SPRITE_NUMBER: u16 = 0x0708;
+
+    /// Encodes a car record with only the fields the parser reads; doors are
+    /// given as `(x, y)`.
+    fn car_record(model: u8, vehicle_type: u8, doors: &[(i16, i16)]) -> Vec<u8> {
+        let mut record = vec![0; CAR_INFO_SIZE];
+        record[0..2].copy_from_slice(&CAR_WIDTH.to_le_bytes());
+        record[2..4].copy_from_slice(&CAR_HEIGHT.to_le_bytes());
+        record[4..6].copy_from_slice(&CAR_DEPTH.to_le_bytes());
+        record[6..8].copy_from_slice(&CAR_SPRITE_NUMBER.to_le_bytes());
+        record[106] = vehicle_type;
+        record[107] = model;
+        record[172..174].copy_from_slice(&(doors.len() as i16).to_le_bytes());
+        for &(x, y) in doors {
+            // Doors store y before x.
+            for value in [y, x, 0, 0] {
+                record.extend_from_slice(&value.to_le_bytes());
+            }
+        }
+        record
+    }
+
+    fn read_car_info(section: &[u8]) -> Result<Vec<CarInfo>, G24ParserError> {
+        G24Parser::from_reader(section).read_car_info(section.len() as u32)
+    }
+
+    #[test]
+    fn car_info_reads_every_record() {
+        let mut section = car_record(1, 2, &[]);
+        section.extend(car_record(3, 4, &[(5, -6), (-7, 8)]));
+        let cars = read_car_info(&section).unwrap();
+
+        assert_eq!(cars.len(), 2);
+        let car = &cars[0];
+        assert_eq!((car.model, car.vehicle_type), (1, 2));
+        assert!(car.doors.is_empty());
+        let car = &cars[1];
+        assert_eq!(
+            (car.width, car.height, car.depth),
+            (CAR_WIDTH, CAR_HEIGHT, CAR_DEPTH)
+        );
+        assert_eq!(car.sprite_number, CAR_SPRITE_NUMBER);
+        assert_eq!((car.model, car.vehicle_type), (3, 4));
+        let doors: Vec<_> = car.doors.iter().map(|door| (door.x, door.y)).collect();
+        assert_eq!(doors, [(5, -6), (-7, 8)]);
+    }
+
+    #[test]
+    fn car_info_rejects_more_than_two_doors() {
+        let section = car_record(1, 2, &[(0, 0); 3]);
+        assert!(matches!(
+            read_car_info(&section),
+            Err(G24ParserError::InvalidDoorCount(3))
+        ));
+    }
+
+    #[test]
+    fn car_info_rejects_a_negative_door_count() {
+        let mut section = car_record(1, 2, &[]);
+        section[172..174].copy_from_slice(&(-1i16).to_le_bytes());
+        assert!(matches!(
+            read_car_info(&section),
+            Err(G24ParserError::InvalidDoorCount(-1))
+        ));
+    }
+
+    #[test]
+    fn car_info_rejects_a_truncated_record() {
+        let section = car_record(1, 2, &[(3, 4)]);
+        // The section ends in the middle of the door.
+        let result = G24Parser::from_reader(&section[..]).read_car_info(section.len() as u32 - 2);
+        assert!(matches!(
+            result,
+            Err(G24ParserError::Io(error)) if error.kind() == io::ErrorKind::UnexpectedEof
+        ));
+    }
 }
