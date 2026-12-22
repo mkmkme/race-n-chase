@@ -5,13 +5,13 @@ use std::{
 };
 
 use main_error::MainResult;
-use race_n_chase::g24parser::{G24Parser, SpriteBitmap};
+use race_n_chase::g24parser::{DeltaSet, G24Parser, SpriteBitmap};
 
 use crate::assets::Assets;
 
 pub fn run(file: &str, index: usize, output: &Path) -> MainResult {
     let sprites = G24Parser::from_reader(Assets::new()?.open(file)?).parse_style()?;
-    let bitmap = sprites.sprite_bitmap(index)?;
+    let bitmap = sprites.sprite_bitmap(index, None, DeltaSet::default())?;
     write_bmp(output, &bitmap)?;
     Ok(())
 }

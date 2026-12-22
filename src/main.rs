@@ -1,4 +1,5 @@
 mod assets;
+mod car_sprite;
 mod color;
 mod display_font;
 mod dump_car;

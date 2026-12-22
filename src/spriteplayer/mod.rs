@@ -13,10 +13,11 @@ mod line;
 use self::line::Lines;
 use crate::{
     assets::Assets,
+    car_sprite::CarSprite,
     color::Color,
     font_renderer::FontRenderer,
     geometry::{Point, Rect, Size},
-    sprite_cache::SpriteCache,
+    sprite_cache::{SpriteCache, SpriteIdentifier},
     textured_quad::TexturedQuad,
     window::viewer_config,
 };
@@ -48,7 +49,7 @@ const DOOR_MARKER_COLOR: Color = Color::WHITE;
 const CAR_EXTENT_UNITS: f32 = 128.0;
 
 pub fn run(style_filename: &str) -> MainResult {
-    let (style, first_index, bitmap, font, messages) = {
+    let (style, first_sprite, bitmap, font, messages) = {
         let mut assets = Assets::new()?;
         let style = G24Parser::from_reader(assets.open(style_filename)?).parse_style()?;
         if style.sprite_numbers.count_by_type(SpriteType::Ped) == 0 {
@@ -58,18 +59,18 @@ pub fn run(style_filename: &str) -> MainResult {
             )
             .into());
         }
-        let index = style.sprite_numbers.reindex(0, SpriteType::Ped);
+        let sprite = SpriteIdentifier::base(style.sprite_numbers.reindex(0, SpriteType::Ped));
         let font = Font::new(&mut FontParser::from_reader(assets.open("F_MTEXT.FON")?));
-        let bitmap = SpriteCache::load_bitmap(&style, index)?;
+        let bitmap = SpriteCache::load_bitmap(&style, sprite)?;
         let messages = parse_fxt_reader(assets.open("ENGLISH.FXT")?);
-        (style, index, bitmap, font, messages)
+        (style, sprite, bitmap, font, messages)
     };
 
     miniquad::start(viewer_config("Spriteplayer"), move || {
         let mut graphics = window::new_rendering_backend();
         let quad = TexturedQuad::new(graphics.as_mut());
         let lines = Lines::new(graphics.as_mut());
-        let cache = SpriteCache::new(graphics.as_mut(), first_index, &bitmap);
+        let cache = SpriteCache::new(graphics.as_mut(), first_sprite, &bitmap);
         let label = FontRenderer::new(graphics.as_mut(), font, "");
         let mut player = SpritePlayer {
             graphics,
@@ -88,6 +89,7 @@ pub fn run(style_filename: &str) -> MainResult {
             playback: None,
             car_mode: false,
             car_model: 0,
+            car_sprite: None,
             messages,
             label,
         };
@@ -119,7 +121,7 @@ fn car_sprite_type(car: &CarInfo) -> SpriteType {
 /// What the player shows: a sprite with the box around it and, for a car,
 /// its first door.
 struct Shown {
-    index: u16,
+    sprite: SpriteIdentifier,
     extent: [f32; 3],
     door: Option<Point>,
 }
@@ -141,6 +143,8 @@ struct SpritePlayer {
     playback: Option<Playback>,
     car_mode: bool,
     car_model: u8,
+    /// Set in car mode, if the chosen model exists.
+    car_sprite: Option<CarSprite>,
     messages: HashMap<String, String>,
     label: FontRenderer,
 }
@@ -167,10 +171,20 @@ impl SpritePlayer {
     fn select_car(&mut self, model: u8) -> MainResult {
         self.car_model = model;
         self.update_label();
-        if self.style.find_car_by_model(model).is_none() {
+        self.car_sprite = self.style.find_car_by_model(model).map(|car| {
+            let index = self.car_sprite_index(car);
+            CarSprite::new(self.style.delta_count(usize::from(index)))
+        });
+        if self.car_sprite.is_none() {
             error!("not a model");
         }
         self.load_shown()
+    }
+
+    fn car_sprite_index(&self, car: &CarInfo) -> u16 {
+        self.style
+            .sprite_numbers
+            .reindex(car.sprite_number, car_sprite_type(car))
     }
 
     /// Loads the texture of whatever is shown now and redraws.
@@ -179,9 +193,21 @@ impl SpritePlayer {
         match self.shown() {
             Some(shown) => self
                 .cache
-                .load(self.graphics.as_mut(), &self.style, shown.index),
+                .load(self.graphics.as_mut(), &self.style, shown.sprite),
             None => Ok(()),
         }
+    }
+
+    /// Changes the look of the shown car; returns whether there is one.
+    fn change_car(&mut self, change: impl FnOnce(&mut CarSprite)) -> bool {
+        let Some(car) = &mut self.car_sprite else {
+            return false;
+        };
+        change(car);
+        if let Err(error) = self.load_shown() {
+            error!("{error:?}");
+        }
+        true
     }
 
     fn update_label(&mut self) {
@@ -218,17 +244,21 @@ impl SpritePlayer {
                 .sprite_numbers
                 .reindex(self.displayed_frame(), self.sprite_type);
             return Some(Shown {
-                index,
+                sprite: SpriteIdentifier::base(index),
                 extent: PED_EXTENT,
                 door: None,
             });
         }
         let car = self.style.find_car_by_model(self.car_model)?;
+        let car_sprite = self.car_sprite.as_ref()?;
         Some(Shown {
-            index: self
-                .style
-                .sprite_numbers
-                .reindex(car.sprite_number, car_sprite_type(car)),
+            sprite: SpriteIdentifier {
+                index: self.car_sprite_index(car),
+                remap: car_sprite
+                    .remap()
+                    .map(|remap| car.first_remap + u16::from(remap)),
+                deltas: car_sprite.deltas(),
+            },
             extent: [car.width, car.depth, car.height]
                 .map(|size| f32::from(size) / CAR_EXTENT_UNITS),
             // OpenGTA also marks the centre of a car without doors, where
@@ -278,18 +308,28 @@ impl SpritePlayer {
 
 impl EventHandler for SpritePlayer {
     fn update(&mut self) {
-        let Some(playback) = &self.playback else {
-            return;
-        };
-        if date::now() - playback.last_step >= PLAYBACK_STEP {
-            let frame = self.next_playback_frame(playback.frame);
-            if let Err(error) = self.play_frame(frame) {
-                error!("{error:?}");
-                self.playback = None;
+        let now = date::now();
+        if let Some(playback) = &self.playback {
+            if now - playback.last_step >= PLAYBACK_STEP {
+                let frame = self.next_playback_frame(playback.frame);
+                if let Err(error) = self.play_frame(frame) {
+                    error!("{error:?}");
+                    self.playback = None;
+                }
+            }
+            // The event loop blocks, so keep it running while playing.
+            window::schedule_update();
+        }
+        if let Some(car) = &mut self.car_sprite {
+            if car.is_animating() {
+                window::schedule_update();
+            }
+            if car.update(now) {
+                if let Err(error) = self.load_shown() {
+                    error!("{error:?}");
+                }
             }
         }
-        // The event loop blocks, so keep it running while playing.
-        window::schedule_update();
     }
 
     fn draw(&mut self) {
@@ -321,7 +361,7 @@ impl EventHandler for SpritePlayer {
         let depth = self.camera_height - PED_ELEVATION;
 
         if let Some(shown) = shown {
-            let sprite = self.cache.get(shown.index);
+            let sprite = self.cache.get(shown.sprite);
             let sprite_rect = sprite.zip(scale_at(depth)).map(|(sprite, scale)| {
                 let size = Size {
                     width: sprite.size.width * scale,
@@ -405,6 +445,7 @@ impl EventHandler for SpritePlayer {
                 let result = if self.car_mode {
                     self.select_car(self.car_model)
                 } else {
+                    self.car_sprite = None;
                     self.update_label();
                     self.load_shown()
                 };
@@ -433,8 +474,43 @@ impl EventHandler for SpritePlayer {
                 }
                 return;
             }
-            // Car remaps come with the car variants.
-            KeyCode::N | KeyCode::M if self.car_mode => return,
+            KeyCode::N | KeyCode::M if self.car_mode => {
+                self.change_car(|car| {
+                    let changed = if key == KeyCode::N {
+                        car.previous_remap()
+                    } else {
+                        car.next_remap()
+                    };
+                    if changed {
+                        info!("remap: {}", car.remap().map_or(-1, i32::from));
+                    }
+                });
+                return;
+            }
+            // Space is not in OpenGTA, whose K and L count through
+            // combinations of the first few deltas.
+            KeyCode::K | KeyCode::L | KeyCode::Space => {
+                let found = self.change_car(|car| match key {
+                    KeyCode::K => car.previous_delta(),
+                    KeyCode::L => car.next_delta(),
+                    _ => car.toggle_kept_delta(),
+                });
+                if !found {
+                    error!("No car to set delta");
+                }
+                return;
+            }
+            KeyCode::Key1 | KeyCode::Key2 | KeyCode::Key3 | KeyCode::Key4 => {
+                let door = key as usize - KeyCode::Key1 as usize;
+                self.change_car(|car| car.toggle_door(door, date::now()));
+                return;
+            }
+            KeyCode::S => {
+                if !self.change_car(|car| car.toggle_siren(date::now())) {
+                    warn!("No car to set siren anim on");
+                }
+                return;
+            }
             KeyCode::F5 => {
                 self.first_frame = self.frame_offset;
                 info!("First frame: {}", self.first_frame);

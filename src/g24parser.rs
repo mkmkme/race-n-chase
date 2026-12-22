@@ -17,6 +17,8 @@ const EXPECTED_SPRITE_NUMBER: u32 = (SPRITE_TYPE_COUNT * size_of::<u16>()) as u3
 const CAR_INFO_SIZE: usize = 174;
 const DOOR_INFO_SIZE: usize = 8;
 const MAX_DOORS: i16 = 2;
+/// How many alternative palettes a style stores for each car.
+pub const REMAPS_PER_CAR: u8 = 12;
 
 pub struct G24Parser<R = File>(BufReader<R>);
 
@@ -124,6 +126,52 @@ pub struct DeltaInfo {
     pub offset: u32,
 }
 
+/// Which deltas to draw over a sprite.
+///
+/// As in OpenGTA, 0 to 19 are the sprite's own deltas, while 20 to 23 and 24
+/// to 27 are deltas 6 to 9 and 11 to 14, the opening doors, mirrored to the
+/// other side.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct DeltaSet(u32);
+
+impl DeltaSet {
+    /// How many deltas can be drawn without mirroring.
+    pub const UNMIRRORED: u8 = 20;
+    const END: u8 = 28;
+
+    pub fn insert(&mut self, delta: u8) {
+        assert!(delta < Self::END, "delta {delta} is out of range");
+        self.0 |= 1 << delta;
+    }
+
+    pub fn remove(&mut self, delta: u8) {
+        assert!(delta < Self::END, "delta {delta} is out of range");
+        self.0 &= !(1 << delta);
+    }
+
+    pub fn contains(self, delta: u8) -> bool {
+        delta < Self::END && self.0 & (1 << delta) != 0
+    }
+
+    /// The set as OpenGTA's bit mask.
+    pub fn bits(self) -> u32 {
+        self.0
+    }
+
+    /// The sprite's delta that `delta` draws, and whether it is mirrored.
+    pub fn source(delta: u8) -> (u8, bool) {
+        match delta {
+            24.. => (delta - 24 + 11, true),
+            20.. => (delta - 20 + 6, true),
+            _ => (delta, false),
+        }
+    }
+
+    fn iter(self) -> impl Iterator<Item = u8> {
+        (0..Self::END).filter(move |&delta| self.contains(delta))
+    }
+}
+
 #[derive(Debug)]
 pub struct SpriteInfo {
     pub width: u8,
@@ -153,6 +201,8 @@ pub struct CarInfo {
     pub sprite_number: u16,
     pub vehicle_type: u8,
     pub model: u8,
+    /// Index of the first of the car's `REMAPS_PER_CAR` remaps.
+    pub first_remap: u16,
     pub doors: Vec<DoorInfo>,
 }
 
@@ -171,6 +221,7 @@ pub struct G24Style {
     clut: Vec<u8>,
     palette_indices: Vec<u16>,
     tile_clut_count: usize,
+    sprite_clut_count: usize,
 }
 
 impl G24Style {
@@ -178,8 +229,19 @@ impl G24Style {
         self.cars.iter().find(|car| car.model == model)
     }
 
-    /// Decode the base sprite without a remap or deltas.
-    pub fn sprite_bitmap(&self, id: usize) -> Result<SpriteBitmap, G24ParserError> {
+    /// How many deltas a sprite has; none if there is no such sprite.
+    pub fn delta_count(&self, id: usize) -> usize {
+        self.sprite_info.get(id).map_or(0, |info| info.deltas.len())
+    }
+
+    /// Decode a sprite with `deltas` drawn over it, skipping those it lacks.
+    /// `remap` replaces its palette with one from the car remap table.
+    pub fn sprite_bitmap(
+        &self,
+        id: usize,
+        remap: Option<u16>,
+        deltas: DeltaSet,
+    ) -> Result<SpriteBitmap, G24ParserError> {
         let info = self
             .sprite_info
             .get(id)
@@ -198,7 +260,23 @@ impl G24Style {
             .get(usize::from(info.page))
             .ok_or(G24ParserError::InvalidSpritePage(id))?;
 
-        let palette_index = self.tile_clut_count + usize::from(info.clut);
+        let mut indices = Vec::with_capacity(width * height);
+        for row in &page.as_chunks::<SPRITE_PAGE_SIDE>().0[y..y + height] {
+            indices.extend_from_slice(&row[x..x + width]);
+        }
+        for delta in deltas.iter() {
+            let (delta, mirror) = DeltaSet::source(delta);
+            if let Some(delta) = info.deltas.get(usize::from(delta)) {
+                self.apply_delta(delta, &mut indices, width, mirror)
+                    .ok_or(G24ParserError::InvalidSpriteDelta(id))?;
+            }
+        }
+
+        // The car remaps follow the sprites' own palettes.
+        let palette_index = self.tile_clut_count
+            + remap.map_or(usize::from(info.clut), |remap| {
+                self.sprite_clut_count + usize::from(remap)
+            });
         let palette = usize::from(
             *self
                 .palette_indices
@@ -214,18 +292,10 @@ impl G24Style {
         let palette_offset = (palette % CLUTS_PER_PAGE) * 4;
 
         let mut pixels = Vec::with_capacity(width * height * 4);
-        let rows = page.as_chunks::<SPRITE_PAGE_SIDE>().0;
-        for row in &rows[y..y + height] {
-            for &index in &row[x..x + width] {
-                let color = usize::from(index) * CLUTS_PER_PAGE * 4 + palette_offset;
-                let alpha = if index == 0 { 0 } else { 255 };
-                pixels.extend_from_slice(&[
-                    colors[color + 2],
-                    colors[color + 1],
-                    colors[color],
-                    alpha,
-                ]);
-            }
+        for index in indices {
+            let color = usize::from(index) * CLUTS_PER_PAGE * 4 + palette_offset;
+            let alpha = if index == 0 { 0 } else { 255 };
+            pixels.extend_from_slice(&[colors[color + 2], colors[color + 1], colors[color], alpha]);
         }
 
         Ok(SpriteBitmap {
@@ -233,6 +303,40 @@ impl G24Style {
             height: info.height,
             pixels,
         })
+    }
+
+    /// Draw a delta over a sprite's colour indices, or return `None` if it
+    /// does not fit. A delta is a list of runs: how far to skip from the end
+    /// of the previous run, a length, and that many colour indices. Skips
+    /// count pixels of the whole sprite page, not of the sprite.
+    fn apply_delta(
+        &self,
+        delta: &DeltaInfo,
+        indices: &mut [u8],
+        width: usize,
+        mirror: bool,
+    ) -> Option<()> {
+        let mut data = self
+            .sprite_graphics
+            .get(delta.offset as usize..)?
+            .get(..usize::from(delta.size))?;
+        let mut position = 0;
+        while !data.is_empty() {
+            let (&[skip_low, skip_high, length], rest) = data.split_first_chunk()?;
+            let (run, rest) = rest.split_at_checked(usize::from(length))?;
+            position += usize::from(u16::from_le_bytes([skip_low, skip_high]));
+            for &index in run {
+                let (row, column) = (position / SPRITE_PAGE_SIDE, position % SPRITE_PAGE_SIDE);
+                if column >= width {
+                    return None;
+                }
+                let column = if mirror { width - 1 - column } else { column };
+                *indices.get_mut(row * width + column)? = index;
+                position += 1;
+            }
+            data = rest;
+        }
+        Some(())
     }
 }
 
@@ -316,6 +420,8 @@ pub enum G24ParserError {
     InvalidSpritePage(usize),
     #[error("Sprite {0} has an invalid palette")]
     InvalidSpritePalette(usize),
+    #[error("Sprite {0} has a delta that does not fit it")]
+    InvalidSpriteDelta(usize),
 }
 
 impl G24Parser<File> {
@@ -444,6 +550,7 @@ impl<R: Read> G24Parser<R> {
             clut,
             palette_indices,
             tile_clut_count: (header.tile_clut_size / 1024) as usize,
+            sprite_clut_count: (header.sprite_clut_size / 1024) as usize,
         })
     }
 
@@ -532,6 +639,7 @@ impl<R: Read> G24Parser<R> {
                 sprite_number: u16::from_le_bytes([record[6], record[7]]),
                 vehicle_type: record[106],
                 model: record[107],
+                first_remap: cars.len() as u16 * u16::from(REMAPS_PER_CAR),
                 doors,
             });
         }
@@ -651,12 +759,14 @@ mod tests {
         let car = &cars[0];
         assert_eq!((car.model, car.vehicle_type), (1, 2));
         assert!(car.doors.is_empty());
+        assert_eq!(car.first_remap, 0);
         let car = &cars[1];
         assert_eq!(
             (car.width, car.height, car.depth),
             (CAR_WIDTH, CAR_HEIGHT, CAR_DEPTH)
         );
         assert_eq!(car.sprite_number, CAR_SPRITE_NUMBER);
+        assert_eq!(car.first_remap, 12);
         assert_eq!((car.model, car.vehicle_type), (3, 4));
         let doors: Vec<_> = car.doors.iter().map(|door| (door.x, door.y)).collect();
         assert_eq!(doors, [(5, -6), (-7, 8)]);
@@ -783,12 +893,15 @@ mod tests {
             clut,
             palette_indices: vec![0, 65],
             tile_clut_count: 1,
+            sprite_clut_count: 1,
         }
     }
 
     #[test]
     fn sprite_bitmap_looks_up_colours_and_makes_index_zero_transparent() {
-        let bitmap = style_with_sprite().sprite_bitmap(0).unwrap();
+        let bitmap = style_with_sprite()
+            .sprite_bitmap(0, None, DeltaSet::default())
+            .unwrap();
         assert_eq!((bitmap.width, bitmap.height), (2, 1));
         assert_eq!(bitmap.pixels, [0, 0, 0, 0, RED, GREEN, BLUE, 255]);
     }
@@ -796,7 +909,7 @@ mod tests {
     #[test]
     fn sprite_bitmap_rejects_a_missing_sprite() {
         assert!(matches!(
-            style_with_sprite().sprite_bitmap(1),
+            style_with_sprite().sprite_bitmap(1, None, DeltaSet::default()),
             Err(G24ParserError::InvalidSpriteIndex(1))
         ));
     }
@@ -806,14 +919,14 @@ mod tests {
         let mut style = style_with_sprite();
         style.sprite_info[0].x_offset = 255;
         assert!(matches!(
-            style.sprite_bitmap(0),
+            style.sprite_bitmap(0, None, DeltaSet::default()),
             Err(G24ParserError::InvalidSpritePage(0))
         ));
 
         let mut style = style_with_sprite();
         style.sprite_info[0].page = 1;
         assert!(matches!(
-            style.sprite_bitmap(0),
+            style.sprite_bitmap(0, None, DeltaSet::default()),
             Err(G24ParserError::InvalidSpritePage(0))
         ));
     }
@@ -823,14 +936,105 @@ mod tests {
         let mut style = style_with_sprite();
         style.sprite_info[0].clut = 1;
         assert!(matches!(
-            style.sprite_bitmap(0),
+            style.sprite_bitmap(0, None, DeltaSet::default()),
             Err(G24ParserError::InvalidSpritePalette(0))
         ));
 
         let mut style = style_with_sprite();
         style.palette_indices[1] = 128;
         assert!(matches!(
-            style.sprite_bitmap(0),
+            style.sprite_bitmap(0, None, DeltaSet::default()),
+            Err(G24ParserError::InvalidSpritePalette(0))
+        ));
+    }
+
+    fn delta_set(deltas: &[u8]) -> DeltaSet {
+        let mut set = DeltaSet::default();
+        for &delta in deltas {
+            set.insert(delta);
+        }
+        set
+    }
+
+    /// A style whose only sprite is 3x2 pixels of colour index 1, with the
+    /// given delta data stored right after its page. A colour index's red
+    /// value is the index itself, plus 100 in the remapped palette.
+    fn style_with_delta(position: usize, data: &[u8]) -> G24Style {
+        let mut style = style_with_sprite();
+        style.sprite_graphics = vec![1; SPRITE_PAGE_SIDE * SPRITE_PAGE_SIDE];
+        let delta = DeltaInfo {
+            size: data.len() as u16,
+            offset: style.sprite_graphics.len() as u32,
+        };
+        style.sprite_graphics.extend_from_slice(data);
+        for index in 0..100 {
+            let color = usize::from(index) * CLUTS_PER_PAGE * 4;
+            style.clut[color + 2] = index;
+            style.clut[color + 4 + 2] = index + 100;
+        }
+        // One tile palette, one sprite palette, then the car remaps.
+        style.palette_indices = vec![9, 0, 9, 1];
+        let info = &mut style.sprite_info[0];
+        (info.width, info.height, info.size) = (3, 2, 6);
+        info.deltas = (0..position)
+            .map(|_| DeltaInfo { size: 0, offset: 0 })
+            .chain([delta])
+            .collect();
+        style
+    }
+
+    fn red(bitmap: &SpriteBitmap) -> Vec<u8> {
+        bitmap.pixels.iter().copied().step_by(4).collect()
+    }
+
+    // Skip one pixel and set two, then set the first pixel of the next row.
+    const DELTA: &[u8] = &[1, 0, 2, 7, 8, 253, 0, 1, 9];
+
+    #[test]
+    fn sprite_bitmap_draws_deltas() {
+        let style = style_with_delta(0, DELTA);
+        let base = style.sprite_bitmap(0, None, delta_set(&[])).unwrap();
+        assert_eq!(red(&base), [1, 1, 1, 1, 1, 1]);
+        let changed = style.sprite_bitmap(0, None, delta_set(&[0])).unwrap();
+        assert_eq!(red(&changed), [1, 7, 8, 9, 1, 1]);
+    }
+
+    #[test]
+    fn sprite_bitmap_mirrors_door_deltas() {
+        for (own, mirrored) in [(6, 20), (9, 23), (11, 24), (14, 27)] {
+            let style = style_with_delta(own, DELTA);
+            let set = delta_set(&[mirrored]);
+            let bitmap = style.sprite_bitmap(0, None, set).unwrap();
+            assert_eq!(red(&bitmap), [8, 7, 1, 1, 1, 9]);
+        }
+    }
+
+    #[test]
+    fn sprite_bitmap_skips_missing_deltas() {
+        let style = style_with_delta(0, DELTA);
+        let bitmap = style.sprite_bitmap(0, None, delta_set(&[1, 20])).unwrap();
+        assert_eq!(red(&bitmap), [1, 1, 1, 1, 1, 1]);
+    }
+
+    #[test]
+    fn sprite_bitmap_rejects_deltas_that_do_not_fit() {
+        // Past the right edge, past the bottom, and a run cut short.
+        for data in [&[2, 0, 2, 7, 8][..], &[0, 2, 1, 7], &[0, 0, 2, 7]] {
+            let style = style_with_delta(0, data);
+            assert!(matches!(
+                style.sprite_bitmap(0, None, delta_set(&[0])),
+                Err(G24ParserError::InvalidSpriteDelta(0))
+            ));
+        }
+    }
+
+    #[test]
+    fn sprite_bitmap_uses_the_remap_palette() {
+        let style = style_with_delta(0, DELTA);
+        let bitmap = style.sprite_bitmap(0, Some(1), delta_set(&[])).unwrap();
+        assert_eq!(red(&bitmap), [101; 6]);
+        assert!(matches!(
+            style.sprite_bitmap(0, Some(2), delta_set(&[])),
             Err(G24ParserError::InvalidSpritePalette(0))
         ));
     }

@@ -5,9 +5,29 @@ use std::{
 
 use main_error::{MainError, MainResult};
 use miniquad::{FilterMode, MipmapFilterMode, RenderingBackend, TextureId};
-use race_n_chase::g24parser::{G24Style, SpriteBitmap};
+use race_n_chase::g24parser::{DeltaSet, G24Style, SpriteBitmap};
 
 use crate::geometry::Size;
+
+/// A sprite together with everything that changes its pixels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct SpriteIdentifier {
+    pub index: u16,
+    /// A palette from the style's car remap table.
+    pub remap: Option<u16>,
+    pub deltas: DeltaSet,
+}
+
+impl SpriteIdentifier {
+    /// The sprite as stored, without a remap or deltas.
+    pub fn base(index: u16) -> Self {
+        Self {
+            index,
+            remap: None,
+            deltas: DeltaSet::default(),
+        }
+    }
+}
 
 pub struct SpriteTexture {
     pub texture: TextureId,
@@ -35,15 +55,24 @@ impl SpriteTexture {
 }
 
 pub struct SpriteCache {
-    textures: HashMap<u16, SpriteTexture>,
+    textures: HashMap<SpriteIdentifier, SpriteTexture>,
 }
 
 impl SpriteCache {
     // Decode the first sprite before opening the window so startup errors
     // can still be returned to the command line.
-    pub fn load_bitmap(style: &G24Style, index: u16) -> Result<SpriteBitmap, MainError> {
-        info!("sprite not loaded sprnum: {index} remap: -1");
-        let bitmap = style.sprite_bitmap(usize::from(index))?;
+    pub fn load_bitmap(style: &G24Style, id: SpriteIdentifier) -> Result<SpriteBitmap, MainError> {
+        let SpriteIdentifier {
+            index,
+            remap,
+            deltas,
+        } = id;
+        info!(
+            "sprite not loaded sprnum: {index} remap: {} delta: {}",
+            remap.map_or(-1, i32::from),
+            deltas.bits()
+        );
+        let bitmap = style.sprite_bitmap(usize::from(index), remap, deltas)?;
         if bitmap.width == 0 || bitmap.height == 0 {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -54,9 +83,13 @@ impl SpriteCache {
         Ok(bitmap)
     }
 
-    pub fn new(graphics: &mut dyn RenderingBackend, index: u16, bitmap: &SpriteBitmap) -> Self {
+    pub fn new(
+        graphics: &mut dyn RenderingBackend,
+        id: SpriteIdentifier,
+        bitmap: &SpriteBitmap,
+    ) -> Self {
         Self {
-            textures: HashMap::from([(index, SpriteTexture::new(graphics, bitmap))]),
+            textures: HashMap::from([(id, SpriteTexture::new(graphics, bitmap))]),
         }
     }
 
@@ -64,17 +97,17 @@ impl SpriteCache {
         &mut self,
         graphics: &mut dyn RenderingBackend,
         style: &G24Style,
-        index: u16,
+        id: SpriteIdentifier,
     ) -> MainResult {
-        if let Entry::Vacant(entry) = self.textures.entry(index) {
-            let bitmap = Self::load_bitmap(style, index)?;
+        if let Entry::Vacant(entry) = self.textures.entry(id) {
+            let bitmap = Self::load_bitmap(style, id)?;
             entry.insert(SpriteTexture::new(graphics, &bitmap));
         }
         Ok(())
     }
 
-    pub fn get(&self, index: u16) -> Option<&SpriteTexture> {
-        self.textures.get(&index)
+    pub fn get(&self, id: SpriteIdentifier) -> Option<&SpriteTexture> {
+        self.textures.get(&id)
     }
 
     pub fn clear(&mut self, graphics: &mut dyn RenderingBackend) {
