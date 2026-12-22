@@ -183,7 +183,7 @@ mod tests {
     }
 
     /// Encodes text the way FXT files store it, the inverse of
-    /// `FileDecoder::decode_char`.
+    /// `FileDecoder::decode_byte`.
     fn encode(text: &str) -> Vec<u8> {
         text.bytes()
             .enumerate()
@@ -207,6 +207,14 @@ mod tests {
         bytes.extend_from_slice(b"mmp");
         let decoded: String = file_decoder::FileDecoder::from_reader(&bytes[..]).collect();
         assert_eq!(decoded, "[1001]Hello");
+    }
+
+    #[test]
+    fn decoder_reads_accented_letters() {
+        // The first letter spans the end of the header shift.
+        let bytes = encode("[1001]aéÄß s\u{9c}ur");
+        let decoded: String = file_decoder::FileDecoder::from_reader(&bytes[..]).collect();
+        assert_eq!(decoded, "[1001]aéÄß sœur");
     }
 
     #[test]
