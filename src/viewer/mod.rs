@@ -56,6 +56,8 @@ pub const CITIES: [&str; 3] = ["NYC", "SANB", "MIAMI"];
 const INITIAL_POSITION: Vec3 = Vec3::new(12.0, 12.0, 20.0);
 /// Above the middle of the city, high enough to see all of it, as in OpenGTA.
 const OVERVIEW_POSITION: Vec3 = Vec3::new(128.0, 230.0, 128.0);
+/// How far a dead body reaches from its middle at most, in blocks.
+const BODY_RADIUS: f32 = 0.5;
 /// How far the camera is above the pedestrian, in blocks, as in OpenGTA.
 const HEIGHT_ABOVE_PEDESTRIAN: f32 = 5.0;
 /// How long the first frame of a movement is taken to be, in seconds.
@@ -146,7 +148,7 @@ struct Viewer {
     pedestrian: Option<Pedestrian>,
     /// What to return to when the pedestrian is removed.
     view_before_pedestrian: View,
-    /// Pedestrians who only stand around.
+    /// Pedestrians who only stand around, or lie dead while the camera sees them.
     bystanders: Vec<Pedestrian>,
     bullet_painter: OverlayPainter,
     bullet_shape: Overlay,
@@ -218,14 +220,25 @@ impl Viewer {
     /// Move on by some seconds. Returns whether anything did move.
     fn advance(&mut self, seconds: f32) -> bool {
         self.bullets
-            .retain_mut(|bullet| bullet.advance(seconds, &self.map));
-        let Some(pedestrian) = &mut self.pedestrian else {
-            return self.camera.advance(seconds, &self.map) || !self.bullets.is_empty();
-        };
-        let pedestrian_moved = pedestrian.advance(seconds, &self.map, &self.parked_cars);
-        let above = pedestrian.position + Vec3::Y * HEIGHT_ABOVE_PEDESTRIAN;
-        self.bullets.extend(pedestrian.shoot());
-        self.camera.follow(above, seconds) || pedestrian_moved || !self.bullets.is_empty()
+            .retain_mut(|bullet| bullet.advance(seconds, &self.map, &mut self.bystanders));
+        let mut moved = false;
+        for bystander in &mut self.bystanders {
+            moved |= bystander.advance(seconds, &self.map, &self.parked_cars);
+        }
+        if let Some(pedestrian) = &mut self.pedestrian {
+            moved |= pedestrian.advance(seconds, &self.map, &self.parked_cars);
+            self.bullets.extend(pedestrian.shoot());
+            let above = pedestrian.position + Vec3::Y * HEIGHT_ABOVE_PEDESTRIAN;
+            moved |= self.camera.follow(above, seconds);
+        } else {
+            moved |= self.camera.advance(seconds, &self.map);
+        }
+        if let Some(viewport) = viewport() {
+            self.bystanders.retain(|bystander| {
+                bystander.is_alive() || self.camera.sees(bystander.position, BODY_RADIUS, viewport)
+            });
+        }
+        moved || !self.bullets.is_empty()
     }
 
     fn move_camera(&mut self, key: KeyCode, repeat: bool) {

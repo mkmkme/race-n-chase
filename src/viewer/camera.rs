@@ -94,6 +94,16 @@ impl Camera {
         ) * view::look_to_mat4(self.position, direction, up)
     }
 
+    /// Whether something at `position` that reaches `radius` blocks in each
+    /// direction is in view.
+    pub fn sees(&self, position: Vec3, radius: f32, viewport: Size) -> bool {
+        // The backends only disagree on the depth, which does not matter here.
+        let clip = self.view_projection(viewport, Backend::OpenGl) * position.extend(1.0);
+        let margin = radius / (VERTICAL_FOV.to_radians() / 2.0).tan();
+        let aspect_ratio = viewport.width / viewport.height;
+        clip.x.abs() <= clip.w + margin / aspect_ratio && clip.y.abs() <= clip.w + margin
+    }
+
     /// Turn the free view by how far the mouse moved to the right and down.
     pub fn turn(&mut self, right: f32, down: f32) {
         self.yaw += right * MOUSE_SENSITIVITY;

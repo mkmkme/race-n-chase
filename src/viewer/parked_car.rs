@@ -1,8 +1,7 @@
 use glam::{Quat, Vec3, Vec3Swizzles};
 
-/// Half of how much room pedestrians take up next to and above each other, in
-/// blocks, as in OpenGTA.
-const PEDESTRIAN_EXTENT: Vec3 = Vec3::new(0.1, 0.25, 0.1);
+use super::pedestrian;
+
 /// How far inside a box somebody can be and still count as next to it, in
 /// blocks. Turning positions to and fro is not exact.
 const TOLERANCE: f32 = 0.001;
@@ -24,7 +23,7 @@ impl ParkedCar {
         Self {
             position,
             rotation,
-            extent: size / 2.0 + PEDESTRIAN_EXTENT,
+            extent: size / 2.0 + pedestrian::EXTENT,
         }
     }
 

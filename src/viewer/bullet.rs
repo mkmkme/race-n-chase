@@ -3,7 +3,7 @@ use race_n_chase::map::Map;
 
 use super::{
     obstacles,
-    pedestrian::standing_height,
+    pedestrian::{standing_height, Pedestrian},
     quad_mesh::{flat_quad, Quad, PIXELS_PER_BLOCK},
 };
 use crate::{
@@ -40,9 +40,9 @@ impl Bullet {
         }
     }
 
-    /// Fly on for some seconds, up to a wall. Returns whether the bullet is still
-    /// there.
-    pub fn advance(&mut self, seconds: f32, map: &Map) -> bool {
+    /// Fly on for some seconds, up to a wall or somebody alive, who is killed.
+    /// Returns whether the bullet is still there.
+    pub fn advance(&mut self, seconds: f32, map: &Map, people: &mut [Pedestrian]) -> bool {
         let distance = seconds.min(self.time_left) * SPEED;
         self.time_left -= seconds;
         let steps = (distance / LONGEST_STEP).ceil();
@@ -55,6 +55,13 @@ impl Bullet {
             // Fly up slopes, but not down.
             let lowest = standing_height(position, map);
             self.position = position.with_y(position.y.max(lowest));
+            let hit = people
+                .iter_mut()
+                .find(|person| person.is_alive() && person.is_at(self.position));
+            if let Some(person) = hit {
+                person.kill(direction);
+                return false;
+            }
         }
         self.time_left > 0.0
     }

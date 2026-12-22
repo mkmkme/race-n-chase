@@ -18,8 +18,19 @@ use crate::{geometry::Size, sprite_cache::SpriteIdentifier};
 /// How many sprites a step to the left and one to the right take. OpenGTA leaves
 /// out the last one, although the second half mirrors the first.
 const FRAMES_PER_CYCLE: u16 = 8;
+/// The pedestrian sprites of somebody who falls after a shot in the front, then of
+/// somebody who rolls over after one in the back, then of a dead body. This is what
+/// the original game shows; OpenGTA goes from 45 to the body.
+const DYING: [u16; 4] = [38, 39, 41, 42];
+/// How many of these sprites are shown per second.
+const DYING_SPEED: f32 = 6.0;
+/// How long the longer of the two falls takes, in seconds.
+const DYING_TIME: f32 = 2.0 / DYING_SPEED;
 /// How many sprites are shown per second, as in OpenGTA.
 const ANIMATION_SPEED: f32 = 7.0;
+/// Half of how much room pedestrians take up next to and above each other, in
+/// blocks, as in OpenGTA.
+pub const EXTENT: Vec3 = Vec3::new(0.1, 0.25, 0.1);
 /// How far pedestrians are above the ground, in blocks, as in OpenGTA.
 pub const ELEVATION: f32 = 0.1;
 /// How far above a pedestrian the ground can be, in blocks. In a long frame, a
@@ -140,6 +151,14 @@ impl Poses {
     }
 }
 
+#[derive(Clone, Copy)]
+struct Shot {
+    /// How many seconds it was ago.
+    ago: f32,
+    /// Where the bullet flew, with a length of 1.
+    direction: Vec3,
+}
+
 pub struct Pedestrian {
     /// In blocks: x goes east, y up and z south.
     pub position: Vec3,
@@ -160,6 +179,8 @@ pub struct Pedestrian {
     walked: f32,
     /// In blocks per second, while they fall.
     fall_speed: Option<f32>,
+    /// The shot that killed them. One is enough.
+    shot: Option<Shot>,
 }
 
 impl Pedestrian {
@@ -177,7 +198,25 @@ impl Pedestrian {
             outfit,
             walked: 0.0,
             fall_speed: None,
+            shot: None,
         }
+    }
+
+    pub fn is_alive(&self) -> bool {
+        self.shot.is_none()
+    }
+
+    /// Whether they take up the room at `position`.
+    pub fn is_at(&self, position: Vec3) -> bool {
+        (position - self.position).abs().cmplt(EXTENT).all()
+    }
+
+    /// `direction` is where the bullet flies, with a length of 1.
+    pub fn kill(&mut self, direction: Vec3) {
+        self.shot = Some(Shot {
+            ago: 0.0,
+            direction,
+        });
     }
 
     pub fn key_down(&mut self, key: KeyCode, repeat: bool) {
@@ -216,9 +255,13 @@ impl Pedestrian {
         Some(Bullet::new(self.position, self.rotation))
     }
 
-    /// Walk, turn, fall and reload for some seconds. Returns whether there was any
-    /// of that.
+    /// Walk, turn, fall and reload for some seconds, or die. Returns whether there
+    /// was any of that.
     pub fn advance(&mut self, seconds: f32, map: &Map, cars: &[ParkedCar]) -> bool {
+        if let Some(shot) = &mut self.shot {
+            shot.ago += seconds;
+            return shot.ago < DYING_TIME;
+        }
         let angle = seconds * TURNING_SPEED;
         match self.turn {
             Some(Turn::Left) => self.rotation += angle,
@@ -280,8 +323,19 @@ impl Pedestrian {
         )
     }
 
+    /// Which of the [`DYING`] sprites shows them after `shot`.
+    fn dying_sprite(&self, shot: Shot) -> usize {
+        let is_in_front = shot.direction.dot(self.heading()) < 0.0;
+        let mut fall = if is_in_front { 0..2 } else { 2..3 };
+        let frame = (shot.ago * DYING_SPEED) as usize;
+        fall.nth(frame).unwrap_or(DYING.len() - 1)
+    }
+
     /// Which of the [`PedestrianSprites`] shows what they do.
     pub fn sprite(&self) -> usize {
+        if let Some(shot) = self.shot {
+            return Weapon::ALL.len() * Poses::COUNT + self.dying_sprite(shot);
+        }
         let standing = self.weapon as usize * Poses::COUNT;
         if self.walk.is_none() {
             return standing;
@@ -314,7 +368,7 @@ pub fn standing_height(position: Vec3, map: &Map) -> f32 {
 pub struct PedestrianSprites {
     /// The colour indices of the sprites.
     pub atlas: SpriteAtlas,
-    /// Those of [`Poses::sprites`] for each weapon.
+    /// Those of [`Poses::sprites`] for each weapon, then [`DYING`].
     pub sprites: Vec<AtlasSprite>,
     /// The colours of the sprites in each outfit.
     pub outfits: Vec<Palette>,
@@ -326,6 +380,7 @@ impl PedestrianSprites {
         let ids: Vec<_> = Weapon::ALL
             .iter()
             .flat_map(|weapon| weapon.poses().sprites())
+            .chain(DYING)
             .map(|number| SpriteIdentifier::base(index(number)))
             .collect();
         let atlas = SpriteAtlas::of_indices(style, ids.iter().copied())?;
