@@ -2,7 +2,7 @@ use glam::{Mat4, Quat, Vec3};
 use miniquad::RenderingBackend;
 use race_n_chase::style::{SpriteType, Style, StyleError};
 
-use super::effect_sprites::{EffectPainter, EffectSprites};
+use super::sprite_painter::{SpritePainter, SpriteSet};
 
 /// How many pictures an explosion goes through.
 const FRAMES: u16 = 12;
@@ -41,15 +41,15 @@ impl Explosion {
 }
 
 /// The sprites of [`ExplosionPainter`].
-pub fn load_sprites(style: &Style) -> Result<EffectSprites, StyleError> {
-    EffectSprites::new(style, SpriteType::Ex, 0..FRAMES * QUARTERS.len() as u16)
+pub fn load_sprites(style: &Style) -> Result<SpriteSet, StyleError> {
+    SpriteSet::new(style, SpriteType::Ex, 0..FRAMES * QUARTERS.len() as u16)
 }
 
-pub struct ExplosionPainter(EffectPainter);
+pub struct ExplosionPainter(SpritePainter);
 
 impl ExplosionPainter {
-    pub fn new(graphics: &mut dyn RenderingBackend, sprites: EffectSprites) -> Self {
-        Self(EffectPainter::new(graphics, sprites))
+    pub fn new(graphics: &mut dyn RenderingBackend, sprites: SpriteSet) -> Self {
+        Self(SpritePainter::new(graphics, sprites))
     }
 
     pub fn draw(

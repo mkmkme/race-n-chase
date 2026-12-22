@@ -9,13 +9,13 @@ use super::{
 };
 use crate::sprite_cache::SpriteIdentifier;
 
-/// The sprites of something that comes and goes, such as an explosion.
-pub struct EffectSprites {
+/// Sprites to draw one by one, unlike those that lie in the same place forever.
+pub struct SpriteSet {
     atlas: SpriteAtlas,
     sprites: Vec<AtlasSprite>,
 }
 
-impl EffectSprites {
+impl SpriteSet {
     /// `numbers` are those of the sprites among the ones of their type.
     pub fn new(
         style: &Style,
@@ -31,16 +31,16 @@ impl EffectSprites {
     }
 }
 
-/// Draws [`EffectSprites`] one by one, anywhere.
-pub struct EffectPainter {
+/// Draws the sprites of a [`SpriteSet`] anywhere.
+pub struct SpritePainter {
     /// One pixel around the origin, to stretch over what a sprite covers.
     pixel: Objects,
     sprites: Vec<AtlasSprite>,
 }
 
-impl EffectPainter {
-    pub fn new(graphics: &mut dyn RenderingBackend, sprites: EffectSprites) -> Self {
-        let EffectSprites { atlas, sprites } = sprites;
+impl SpritePainter {
+    pub fn new(graphics: &mut dyn RenderingBackend, sprites: SpriteSet) -> Self {
+        let SpriteSet { atlas, sprites } = sprites;
         Self {
             pixel: Objects::new(graphics, &atlas, &[pixel_quad()]),
             sprites,

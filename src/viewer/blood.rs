@@ -3,8 +3,8 @@ use miniquad::RenderingBackend;
 use race_n_chase::style::{SpriteType, Style, StyleError};
 
 use super::{
-    effect_sprites::{EffectPainter, EffectSprites},
     pedestrian::Pedestrian,
+    sprite_painter::{SpritePainter, SpriteSet},
 };
 
 /// The object sprites of a bullet that hits something. OpenGTA draws neither
@@ -36,17 +36,17 @@ const DROPS_DEPTH: f32 = 0.02;
 const STAIN_DEPTH: f32 = 0.04;
 
 /// The sprites of [`BloodPainter`]: the spark first, then the drops, then the stain.
-pub fn load_sprites(style: &Style) -> Result<EffectSprites, StyleError> {
+pub fn load_sprites(style: &Style) -> Result<SpriteSet, StyleError> {
     let numbers = SPARK.into_iter().chain([DROPS, STAIN]);
-    EffectSprites::new(style, SpriteType::Object, numbers)
+    SpriteSet::new(style, SpriteType::Object, numbers)
 }
 
 /// Draws the blood of pedestrians who were shot.
-pub struct BloodPainter(EffectPainter);
+pub struct BloodPainter(SpritePainter);
 
 impl BloodPainter {
-    pub fn new(graphics: &mut dyn RenderingBackend, sprites: EffectSprites) -> Self {
-        Self(EffectPainter::new(graphics, sprites))
+    pub fn new(graphics: &mut dyn RenderingBackend, sprites: SpriteSet) -> Self {
+        Self(SpritePainter::new(graphics, sprites))
     }
 
     pub fn draw(

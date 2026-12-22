@@ -8,11 +8,11 @@ use race_n_chase::{
 use super::{
     blood,
     city_mesh::{self, Piece},
-    effect_sprites::EffectSprites,
     explosion,
     pedestrian::PedestrianSprites,
     placed_objects::PlacedObjects,
     score::WantedSprites,
+    sprite_painter::SpriteSet,
     tile_animations::TileAnimations,
     tile_atlas::TileAtlas,
 };
@@ -26,8 +26,8 @@ pub struct CityAssets {
     pub pieces: Vec<Piece>,
     pub placed_objects: PlacedObjects,
     pub pedestrian_sprites: PedestrianSprites,
-    pub blood_sprites: EffectSprites,
-    pub explosion_sprites: EffectSprites,
+    pub blood_sprites: SpriteSet,
+    pub explosion_sprites: SpriteSet,
     pub wanted_sprites: WantedSprites,
     pub font: Font,
     /// Half as high as `font`.

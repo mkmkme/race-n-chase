@@ -16,7 +16,6 @@ mod city_assets;
 mod city_map;
 mod city_mesh;
 mod crowd;
-mod effect_sprites;
 mod explosion;
 mod hud;
 mod keys;
@@ -31,6 +30,7 @@ mod quad_mesh;
 mod road_arrows;
 mod score;
 mod sprite_atlas;
+mod sprite_painter;
 mod tile_animations;
 mod tile_atlas;
 
