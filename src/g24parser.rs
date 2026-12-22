@@ -18,7 +18,7 @@ const EXPECTED_SPRITE_NUMBER: u32 = (SPRITE_TYPE_COUNT * size_of::<u16>()) as u3
 pub struct G24Parser<R = File>(BufReader<R>);
 
 /// Sprite categories in the order stored in a style file.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum SpriteType {
     Arrow,

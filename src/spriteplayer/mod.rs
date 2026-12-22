@@ -1,7 +1,7 @@
-use std::io;
+use std::{io, ops::RangeInclusive};
 
 use main_error::MainResult;
-use miniquad::{window, EventHandler, KeyCode, KeyMods, PassAction, RenderingBackend};
+use miniquad::{date, window, EventHandler, KeyCode, KeyMods, PassAction, RenderingBackend};
 use race_n_chase::{
     font::{Font, FontParser},
     g24parser::{G24Parser, G24Sprites, SpriteType},
@@ -35,6 +35,8 @@ const TEXTURE_BORDER_COLOR: Color = Color::from_rgb8(202, 31, 123);
 const BOUNDING_BOX_COLOR: Color = Color::WHITE;
 /// OpenGTA translates to (10, 10) before drawing the label.
 const LABEL_POSITION: Point = Point::new(10.0, 10.0);
+/// Seconds between frames while playing, as in OpenGTA.
+const PLAYBACK_STEP: f64 = 0.2;
 
 pub fn run(style_filename: &str) -> MainResult {
     let (sprites, first_index, bitmap, font) = {
@@ -71,6 +73,9 @@ pub fn run(style_filename: &str) -> MainResult {
             camera_height: INITIAL_CAMERA_HEIGHT,
             bounding_box: false,
             texture_border: false,
+            first_frame: 0,
+            last_frame: 0,
+            playback: None,
             label,
         })
     });
@@ -93,26 +98,91 @@ struct SpritePlayer {
     camera_height: f32,
     bounding_box: bool,
     texture_border: bool,
+    first_frame: u16,
+    last_frame: u16,
+    playback: Option<Playback>,
     label: FontRenderer,
+}
+
+struct Playback {
+    frame: u16,
+    last_step: f64,
 }
 
 impl SpritePlayer {
     fn select_frame(&mut self, sprite_type: SpriteType, offset: u16) -> MainResult {
-        let index = self.sprites.sprite_numbers.reindex(offset, sprite_type);
-        self.cache
-            .load(self.graphics.as_mut(), &self.sprites, index)?;
-
+        self.load_frame(sprite_type, offset)?;
         self.label
             .set_text(self.graphics.as_mut(), &label_text(sprite_type, offset));
+        let category_changed = sprite_type != self.sprite_type;
         self.sprite_type = sprite_type;
         self.frame_offset = offset;
+        if category_changed && self.playback.is_some() {
+            // The old frames may not exist in the new category.
+            self.play_frame(self.first_playback_frame())?;
+        }
         window::schedule_update();
         Ok(())
+    }
+
+    fn load_frame(&mut self, sprite_type: SpriteType, offset: u16) -> MainResult {
+        let index = self.sprites.sprite_numbers.reindex(offset, sprite_type);
+        self.cache
+            .load(self.graphics.as_mut(), &self.sprites, index)
+    }
+
+    /// The frames F5 and F6 chose that the current category has. A last frame
+    /// before the first one plays the first frame alone, as in OpenGTA.
+    fn playback_range(&self) -> Option<RangeInclusive<u16>> {
+        let count = self.sprites.sprite_numbers.count_by_type(self.sprite_type);
+        (self.first_frame < count)
+            .then(|| self.first_frame..=self.last_frame.clamp(self.first_frame, count - 1))
+    }
+
+    /// With nothing to play, playback shows the selected frame.
+    fn first_playback_frame(&self) -> u16 {
+        self.playback_range()
+            .map_or(self.frame_offset, |range| *range.start())
+    }
+
+    fn next_playback_frame(&self, frame: u16) -> u16 {
+        match self.playback_range() {
+            Some(range) if range.contains(&frame) && frame < *range.end() => frame + 1,
+            _ => self.first_playback_frame(),
+        }
+    }
+
+    fn play_frame(&mut self, frame: u16) -> MainResult {
+        self.load_frame(self.sprite_type, frame)?;
+        self.playback = Some(Playback {
+            frame,
+            last_step: date::now(),
+        });
+        Ok(())
+    }
+
+    fn displayed_frame(&self) -> u16 {
+        self.playback
+            .as_ref()
+            .map_or(self.frame_offset, |playback| playback.frame)
     }
 }
 
 impl EventHandler for SpritePlayer {
-    fn update(&mut self) {}
+    fn update(&mut self) {
+        let Some(playback) = &self.playback else {
+            return;
+        };
+        if date::now() - playback.last_step >= PLAYBACK_STEP {
+            let frame = self.next_playback_frame(playback.frame);
+            if let Err(error) = self.play_frame(frame) {
+                error!("{error:?}");
+                self.playback = None;
+            }
+        }
+        // The event loop blocks, so keep it running while playing.
+        window::schedule_update();
+    }
 
     fn draw(&mut self) {
         let (width, height) = window::screen_size();
@@ -122,6 +192,7 @@ impl EventHandler for SpritePlayer {
             return;
         }
         let viewport = Size { width, height };
+        let frame = self.displayed_frame();
         let graphics = self.graphics.as_mut();
         let Color {
             red,
@@ -142,11 +213,8 @@ impl EventHandler for SpritePlayer {
         let depth = self.camera_height - PED_ELEVATION;
 
         let sprite_rect = scale_at(depth).map(|scale| {
-            let index = self
-                .sprites
-                .sprite_numbers
-                .reindex(self.frame_offset, self.sprite_type);
-            let sprite = self.cache.get(index).expect("selected frame is loaded");
+            let index = self.sprites.sprite_numbers.reindex(frame, self.sprite_type);
+            let sprite = self.cache.get(index).expect("displayed frame is loaded");
             let size = Size {
                 width: sprite.size.width * scale,
                 height: sprite.size.height * scale,
@@ -210,6 +278,26 @@ impl EventHandler for SpritePlayer {
             }
             KeyCode::F3 => {
                 self.texture_border = !self.texture_border;
+                window::schedule_update();
+                return;
+            }
+            KeyCode::F5 => {
+                self.first_frame = self.frame_offset;
+                info!("First frame: {}", self.first_frame);
+                return;
+            }
+            KeyCode::F6 => {
+                self.last_frame = self.frame_offset;
+                info!("Last frame: {}", self.last_frame);
+                return;
+            }
+            KeyCode::F7 => {
+                if self.playback.take().is_none() {
+                    info!("Playing: {} .. {}", self.first_frame, self.last_frame);
+                    if let Err(error) = self.play_frame(self.first_playback_frame()) {
+                        error!("{error:?}");
+                    }
+                }
                 window::schedule_update();
                 return;
             }
