@@ -8,8 +8,9 @@ use log::{info, warn};
 
 use crate::style::{
     read_car_info, read_section, read_sprite_info, read_sprite_numbers, skip, tile_bytes,
-    SpriteColors, SpritePlace, Style, StyleError, EXPECTED_SPRITE_NUMBER, REMAPS_PER_CAR,
+    SpritePlace, Style, StyleColors, StyleError, EXPECTED_SPRITE_NUMBER, REMAPS_PER_CAR,
 };
+use crate::tiles::{read_animations, Tile, Tiles, REMAPS_PER_TILE};
 
 pub(crate) const G24_VERSION: u32 = 336;
 const CLUT_PAGE_SIZE: usize = 65536;
@@ -35,13 +36,6 @@ pub struct G24Header {
     sprite_numbers_size: u32,
 }
 
-impl G24Header {
-    fn bytes_before_clut(&self) -> Result<u64, StyleError> {
-        let tiles = tile_bytes([self.side_size, self.lid_size, self.aux_size])?;
-        Ok(tiles + u64::from(self.animation_size))
-    }
-}
-
 struct G24Colors {
     clut: Vec<u8>,
     palette_indices: Vec<u16>,
@@ -49,13 +43,8 @@ struct G24Colors {
     sprite_clut_count: usize,
 }
 
-impl SpriteColors for G24Colors {
-    fn colors(&self, clut: u16, remap: Option<u16>) -> Option<[[u8; 3]; 256]> {
-        // The car remaps follow the sprites' own palettes.
-        let palette_index = self.tile_clut_count
-            + remap.map_or(usize::from(clut), |remap| {
-                self.sprite_clut_count + usize::from(remap)
-            });
+impl G24Colors {
+    fn palette(&self, palette_index: usize) -> Option<[[u8; 3]; 256]> {
         let palette = usize::from(*self.palette_indices.get(palette_index)?);
         let page = self
             .clut
@@ -69,6 +58,25 @@ impl SpriteColors for G24Colors {
             let row = &rows[index];
             [row[offset + 2], row[offset + 1], row[offset]]
         }))
+    }
+}
+
+impl StyleColors for G24Colors {
+    fn sprite_colors(&self, clut: u16, remap: Option<u16>) -> Option<[[u8; 3]; 256]> {
+        // The car remaps follow the sprites' own palettes.
+        self.palette(
+            self.tile_clut_count
+                + remap.map_or(usize::from(clut), |remap| {
+                    self.sprite_clut_count + usize::from(remap)
+                }),
+        )
+    }
+
+    fn tile_colors(&self, _tile: Tile, position: usize, remap: u8) -> Option<[[u8; 3]; 256]> {
+        if remap >= REMAPS_PER_TILE {
+            return None;
+        }
+        self.palette(position * usize::from(REMAPS_PER_TILE) + usize::from(remap))
     }
 }
 
@@ -171,11 +179,11 @@ impl<R: Read> G24Parser<R> {
         })
     }
 
-    /// Read the sprite and car sections from a stream positioned at the G24
-    /// header.
+    /// Read a whole style from a stream positioned at the G24 header.
     pub fn parse_style(&mut self) -> Result<Style, StyleError> {
         let header = self.parse_header()?;
-        let bytes_before_clut = header.bytes_before_clut()?;
+        let tile_sizes = [header.side_size, header.lid_size, header.aux_size];
+        let tile_bytes = tile_bytes(tile_sizes)?;
         info!("Anim size: {}", header.animation_size);
         info!(
             "Obj-info size: {} car-size: {} sprite-info size: {} graphic size: {} numbers s: {}",
@@ -195,7 +203,11 @@ impl<R: Read> G24Parser<R> {
         );
         info!("pal-index size: {}", header.palette_index_size);
 
-        skip(&mut self.0, bytes_before_clut)?;
+        let tiles = Tiles::new(tile_sizes, read_section(&mut self.0, tile_bytes)?);
+        let animations = read_animations(&read_section(
+            &mut self.0,
+            u64::from(header.animation_size),
+        )?)?;
         let clut = read_section(
             &mut self.0,
             u64::from(header.clut_size).next_multiple_of(CLUT_PAGE_SIZE as u64),
@@ -222,6 +234,8 @@ impl<R: Read> G24Parser<R> {
         Ok(Style {
             sprite_numbers,
             cars,
+            animations,
+            tiles,
             sprite_info,
             sprite_graphics,
             colors: Box::new(G24Colors {
@@ -272,22 +286,22 @@ mod tests {
 
     #[test]
     fn colors_come_from_the_sprite_palette() {
-        let colors = colors().colors(0, None).unwrap();
+        let colors = colors().sprite_colors(0, None).unwrap();
         assert_eq!(colors[5], [30, 20, 10]);
         assert_eq!(colors[4], [0, 0, 0]);
     }
 
     #[test]
     fn colors_come_from_the_remap_palette() {
-        assert_eq!(colors().colors(0, Some(0)).unwrap()[5], [60, 50, 40]);
+        assert_eq!(colors().sprite_colors(0, Some(0)).unwrap()[5], [60, 50, 40]);
     }
 
     #[test]
     fn colors_reject_missing_palettes() {
-        assert!(colors().colors(2, None).is_none());
-        assert!(colors().colors(0, Some(1)).is_none());
+        assert!(colors().sprite_colors(2, None).is_none());
+        assert!(colors().sprite_colors(0, Some(1)).is_none());
         let mut colors = colors();
         colors.palette_indices[1] = 128;
-        assert!(colors.colors(0, None).is_none());
+        assert!(colors.sprite_colors(0, None).is_none());
     }
 }

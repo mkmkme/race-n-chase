@@ -7,8 +7,9 @@ use log::info;
 
 use crate::style::{
     read_car_info, read_section, read_sprite_info, read_sprite_numbers, skip, tile_bytes,
-    SpriteColors, SpritePlace, SpriteType, Style, StyleError, EXPECTED_SPRITE_NUMBER,
+    SpritePlace, SpriteType, Style, StyleColors, StyleError, EXPECTED_SPRITE_NUMBER,
 };
+use crate::tiles::{read_animations, Tile, TileKind, Tiles, REMAPS_PER_TILE};
 
 pub(crate) const GRY_VERSION: u32 = 325;
 const COLOR_COUNT: usize = 256;
@@ -40,16 +41,35 @@ struct GryColors {
     palette: [[u8; 3]; COLOR_COUNT],
     /// `COLOR_COUNT` tables that replace each colour index with another.
     remap_tables: Vec<u8>,
+    /// Which tables each lid's remaps use.
+    lid_remaps: Vec<[u8; REMAPS_PER_TILE as usize]>,
 }
 
-impl SpriteColors for GryColors {
-    fn colors(&self, _clut: u16, remap: Option<u16>) -> Option<[[u8; 3]; COLOR_COUNT]> {
+impl StyleColors for GryColors {
+    fn sprite_colors(&self, _clut: u16, remap: Option<u16>) -> Option<[[u8; 3]; COLOR_COUNT]> {
         let Some(remap) = remap else {
             return Some(self.palette);
         };
         let tables = self.remap_tables.as_chunks::<COLOR_COUNT>().0;
         let table = tables.get(usize::from(remap))?;
         Some(table.map(|index| self.palette[usize::from(index)]))
+    }
+
+    fn tile_colors(
+        &self,
+        tile: Tile,
+        _position: usize,
+        remap: u8,
+    ) -> Option<[[u8; 3]; COLOR_COUNT]> {
+        let table = match tile.kind {
+            TileKind::Lid if remap != 0 => {
+                let tables = self.lid_remaps.get(usize::from(tile.number))?;
+                Some(u16::from(*tables.get(usize::from(remap))?))
+            }
+            // The other tiles have no remaps in this format.
+            _ => None,
+        };
+        self.sprite_colors(0, table)
     }
 }
 
@@ -58,17 +78,17 @@ impl<R: Read> GryParser<R> {
         Self(BufReader::new(reader))
     }
 
-    /// Read the sprite and car sections from a stream positioned at the GRY
-    /// header.
+    /// Read a whole style from a stream positioned at the GRY header.
     pub fn parse_style(&mut self) -> Result<Style, StyleError> {
         let reader = &mut self.0;
         let header = read_header(reader)?;
         header.log_tiles();
         let tile_sizes = [header.side_size, header.lid_size, header.aux_size];
-        let tiles = tile_bytes(tile_sizes)?;
+        let tile_bytes = tile_bytes(tile_sizes)?;
         header.log_sections();
 
-        skip(reader, tiles + u64::from(header.animation_size))?;
+        let tiles = Tiles::new(tile_sizes, read_section(reader, tile_bytes)?);
+        let animations = read_animations(&read_section(reader, header.animation_size.into())?)?;
         let palette = read_section(reader, header.palette_size.into())?;
         let remap_tables = read_section(reader, header.remap_tables_size.into())?;
         if palette.len() != PALETTE_SIZE || remap_tables.len() != REMAP_TABLES_SIZE {
@@ -77,11 +97,11 @@ impl<R: Read> GryParser<R> {
                 remap_tables: header.remap_tables_size,
             });
         }
-        // The remap index is only for tiles.
-        skip(
-            reader,
-            u64::from(header.remap_index_size) + u64::from(header.object_info_size),
-        )?;
+        let lid_remaps = read_section(reader, header.remap_index_size.into())?
+            .as_chunks()
+            .0
+            .to_vec();
+        skip(reader, header.object_info_size.into())?;
         let cars = read_car_info(reader, header.car_info_size, |_, remaps| {
             remaps.map(u16::from)
         })?;
@@ -89,7 +109,7 @@ impl<R: Read> GryParser<R> {
         let sprite_graphics = read_section(reader, header.sprite_graphics_size.into())?;
         let sprite_numbers = read_sprite_numbers(reader)?;
 
-        // Without the padding that `tiles` includes.
+        // Without the padding that `tile_bytes` includes.
         let graphics_size: u64 = tile_sizes.map(u64::from).iter().sum();
         info!("* graphics info *");
         info!(
@@ -121,11 +141,14 @@ impl<R: Read> GryParser<R> {
         Ok(Style {
             sprite_numbers,
             cars,
+            animations,
+            tiles,
             sprite_info,
             sprite_graphics,
             colors: Box::new(GryColors {
                 palette: array::from_fn(|index| colors[index].map(expand_channel)),
                 remap_tables,
+                lid_remaps,
             }),
         })
     }
@@ -230,12 +253,13 @@ mod tests {
         let mut colors = GryColors {
             palette: array::from_fn(|index| [index as u8; 3]),
             remap_tables: vec![0; REMAP_TABLES_SIZE],
+            lid_remaps: Vec::new(),
         };
         // Table 2 turns colour index 5 into 7.
         colors.remap_tables[2 * COLOR_COUNT + 5] = 7;
-        assert_eq!(colors.colors(0, None).unwrap()[5], [5; 3]);
-        assert_eq!(colors.colors(0, Some(2)).unwrap()[5], [7; 3]);
-        assert!(colors.colors(0, Some(256)).is_none());
+        assert_eq!(colors.sprite_colors(0, None).unwrap()[5], [5; 3]);
+        assert_eq!(colors.sprite_colors(0, Some(2)).unwrap()[5], [7; 3]);
+        assert!(colors.sprite_colors(0, Some(256)).is_none());
     }
 
     /// A whole style file with one car and one 2x1 sprite.

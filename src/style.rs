@@ -11,6 +11,7 @@ use thiserror::Error;
 use crate::{
     g24parser::{G24Parser, G24_VERSION},
     gryparser::{GryParser, GRY_VERSION},
+    tiles::{Tile, TileAnimation, TileKind, Tiles, TILE_SIDE},
 };
 
 const TILE_SIZE: u64 = 4096;
@@ -280,19 +281,25 @@ pub struct SpriteBitmap {
     pub pixels: Vec<u8>,
 }
 
-/// How a style file turns a sprite's colour indices into colours.
-pub(crate) trait SpriteColors {
+/// How a style file turns colour indices into colours.
+pub(crate) trait StyleColors {
     /// The RGB value of each colour index, for a sprite with the given clut.
-    fn colors(&self, clut: u16, remap: Option<u16>) -> Option<[[u8; 3]; 256]>;
+    fn sprite_colors(&self, clut: u16, remap: Option<u16>) -> Option<[[u8; 3]; 256]>;
+
+    /// The RGB value of each colour index, for the tile at `position` among
+    /// the tiles of all kinds.
+    fn tile_colors(&self, tile: Tile, position: usize, remap: u8) -> Option<[[u8; 3]; 256]>;
 }
 
-/// The parts of a style file that sprites and cars need.
+/// A style file: what a city and everything in it look like.
 pub struct Style {
     pub sprite_numbers: SpriteNumbers,
     pub cars: Vec<CarInfo>,
+    pub animations: Vec<TileAnimation>,
+    pub(crate) tiles: Tiles,
     pub(crate) sprite_info: Vec<SpriteInfo>,
     pub(crate) sprite_graphics: Vec<u8>,
-    pub(crate) colors: Box<dyn SpriteColors>,
+    pub(crate) colors: Box<dyn StyleColors>,
 }
 
 impl Style {
@@ -303,6 +310,29 @@ impl Style {
     /// How many deltas a sprite has; none if there is no such sprite.
     pub fn delta_count(&self, id: usize) -> usize {
         self.sprite_info.get(id).map_or(0, |info| info.deltas.len())
+    }
+
+    pub fn tile_count(&self, kind: TileKind) -> usize {
+        self.tiles.count(kind)
+    }
+
+    /// Decode a tile to `TILE_SIDE` rows of as many RGBA pixels. `remap`, 0 to
+    /// 3, changes its colours. The pixels that are see-through in a flat block
+    /// have an alpha of 0; other blocks show their colours too.
+    pub fn tile_pixels(&self, tile: Tile, remap: u8) -> Result<Vec<u8>, StyleError> {
+        let position = self
+            .tiles
+            .position(tile)
+            .ok_or(StyleError::InvalidTile(tile))?;
+        let colors = self
+            .colors
+            .tile_colors(tile, position, remap)
+            .ok_or(StyleError::InvalidTilePalette { tile, remap })?;
+        let mut pixels = Vec::with_capacity(TILE_SIDE * TILE_SIDE * 4);
+        for index in self.tiles.indices(position) {
+            pixels.extend_from_slice(&rgba(&colors, index));
+        }
+        Ok(pixels)
     }
 
     /// Decode a sprite with `deltas` drawn over it, skipping those it lacks.
@@ -345,13 +375,11 @@ impl Style {
 
         let colors = self
             .colors
-            .colors(info.clut, remap)
+            .sprite_colors(info.clut, remap)
             .ok_or(StyleError::InvalidSpritePalette(id))?;
         let mut pixels = Vec::with_capacity(width * height * 4);
         for index in indices {
-            let [red, green, blue] = colors[usize::from(index)];
-            let alpha = if index == 0 { 0 } else { 255 };
-            pixels.extend_from_slice(&[red, green, blue, alpha]);
+            pixels.extend_from_slice(&rgba(&colors, index));
         }
 
         Ok(SpriteBitmap {
@@ -396,6 +424,13 @@ impl Style {
     }
 }
 
+/// Look up a pixel's colour; colour index 0 is transparent.
+fn rgba(colors: &[[u8; 3]; 256], index: u8) -> [u8; 4] {
+    let [red, green, blue] = colors[usize::from(index)];
+    let alpha = if index == 0 { 0 } else { 255 };
+    [red, green, blue, alpha]
+}
+
 #[derive(Debug, Error)]
 pub enum StyleError {
     #[error(transparent)]
@@ -408,6 +443,12 @@ pub enum StyleError {
     InvalidSpriteNumber(u32),
     #[error("Tile texture section sizes must be multiples of 4096")]
     InvalidTileSizes,
+    #[error("Invalid animation kind {0}, expected 0 (side) or 1 (lid)")]
+    InvalidAnimationKind(u8),
+    #[error("There is no tile {} of kind {:?}", .0.number, .0.kind)]
+    InvalidTile(Tile),
+    #[error("Tile {} of kind {:?} has no valid palette {remap}", tile.number, tile.kind)]
+    InvalidTilePalette { tile: Tile, remap: u8 },
     #[error("Sprite info size mismatch: {width}x{height} != {size}")]
     InvalidSpriteSize { width: u8, height: u8, size: u16 },
     #[error("Invalid sprite delta count {0}, expected at most 32")]
@@ -852,14 +893,18 @@ mod tests {
     /// of them, and knows only clut 0 and remaps up to 100.
     struct TestColors;
 
-    impl SpriteColors for TestColors {
-        fn colors(&self, clut: u16, remap: Option<u16>) -> Option<[[u8; 3]; 256]> {
+    impl StyleColors for TestColors {
+        fn sprite_colors(&self, clut: u16, remap: Option<u16>) -> Option<[[u8; 3]; 256]> {
             let remap = u8::try_from(remap.unwrap_or(0)).ok()?;
             (clut == 0 && remap <= 100).then(|| {
                 std::array::from_fn(|index| {
                     [0, 1, 2].map(|channel| (index as u8).wrapping_add(channel + remap))
                 })
             })
+        }
+
+        fn tile_colors(&self, _tile: Tile, _position: usize, _remap: u8) -> Option<[[u8; 3]; 256]> {
+            None
         }
     }
 
@@ -872,6 +917,8 @@ mod tests {
         Style {
             sprite_numbers: SpriteNumbers([0; SPRITE_TYPE_COUNT]),
             cars: Vec::new(),
+            animations: Vec::new(),
+            tiles: Tiles::new([0; 3], Vec::new()),
             sprite_info: vec![SpriteInfo {
                 width: 2,
                 height: 1,
