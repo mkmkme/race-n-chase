@@ -11,7 +11,15 @@ use super::tile_atlas::TileAtlas;
 const PIECE_SIDE: usize = 16;
 const FACES_PER_BLOCK: usize = 5;
 pub const CORNERS_PER_FACE: usize = 4;
-const FENCE_OFFSET: f32 = 0.001;
+/// The unit of positions in a [`Vertex`]. The shaders know it too.
+const POSITION_UNITS_PER_BLOCK: f32 = 1024.0;
+/// The unit of tile positions in a [`Vertex`]. The shaders know it too. Slopes
+/// cut tiles at eighths.
+const UV_UNITS_PER_TILE: f32 = 8.0;
+const FENCE_OFFSET: f32 = 1.0 / POSITION_UNITS_PER_BLOCK;
+/// How far a piece's origin is from its first block. Vertices cannot have
+/// negative positions, but the backs of fences lie outside of their blocks.
+const MARGIN: f32 = 1.0;
 
 // Miniquad's Metal backend only draws with 16-bit indices, which is why a city
 // is in pieces.
@@ -20,21 +28,25 @@ const _: () = assert!(
         <= u16::MAX as usize + 1
 );
 
-/// Positions have x going east, y up and z south, in blocks.
+/// A corner of a face, packed because Miniquad's Metal backend keeps 30 copies
+/// of every buffer.
 #[repr(C)]
 pub struct Vertex {
-    pub position: [f32; 3],
-    /// The position in the tile, from 0 to 1.
-    pub uv: [f32; 2],
-    /// The column and row of the tile in the atlas.
-    pub tile: [f32; 2],
+    /// From the origin of the piece: x going east, y up and z south.
+    position: [u16; 3],
     /// 1 if the transparent pixels of the tile are holes, 0 if they are solid.
-    pub see_through: f32,
+    see_through: u16,
+    /// The position in the tile.
+    uv: [u8; 2],
+    /// The column and row of the tile in the atlas.
+    tile: [u8; 2],
 }
 
 /// The faces of a square part of the city.
-#[derive(Default)]
 pub struct Piece {
+    /// Where the vertices count from in the city: x going east, z south, in
+    /// blocks.
+    pub origin: [f32; 2],
     /// Four for each face, counterclockwise as seen from the front.
     pub vertices: Vec<Vertex>,
 }
@@ -42,15 +54,24 @@ pub struct Piece {
 /// Build the blocks of a city.
 pub fn build(map: &Map, atlas: &TileAtlas) -> Result<Vec<Piece>, StyleError> {
     let pieces_per_side = MAP_SIDE / PIECE_SIDE;
-    let mut pieces = Vec::new();
-    pieces.resize_with(pieces_per_side * pieces_per_side, Piece::default);
+    let mut pieces: Vec<Piece> = (0..pieces_per_side * pieces_per_side)
+        .map(|index| Piece {
+            origin: [index % pieces_per_side, index / pieces_per_side]
+                .map(|position| (position * PIECE_SIDE) as f32 - MARGIN),
+            vertices: Vec::new(),
+        })
+        .collect();
     for y in 0..=u8::MAX {
         for x in 0..=u8::MAX {
             let [piece_x, piece_y] = [x, y].map(|position| usize::from(position) / PIECE_SIDE);
             let piece = &mut pieces[piece_y * pieces_per_side + piece_x];
             for (height, block) in (0u8..).zip(map.column(x, y)) {
-                let origin = [x, height, y].map(f32::from);
-                piece.add_block(block, origin, atlas)?;
+                let position = [
+                    f32::from(x) - piece.origin[0],
+                    f32::from(height),
+                    f32::from(y) - piece.origin[1],
+                ];
+                piece.add_block(block, position, atlas)?;
             }
         }
     }
@@ -62,14 +83,14 @@ impl Piece {
     fn add_block(
         &mut self,
         block: &Block,
-        origin: [f32; 3],
+        position: [f32; 3],
         atlas: &TileAtlas,
     ) -> Result<(), StyleError> {
         let faces = block.faces;
         if faces.lid != 0 {
             let corners = rotate_tile(block.slope.lid(), block.lid_rotation);
             let tile = atlas.position(Tile::lid(faces.lid), block.lid_remap)?;
-            self.add_face(corners, origin, tile, block.flat);
+            self.add_face(corners, position, tile, block.flat);
         }
         for (side, number, opposite_side, opposite_number, mirrored) in [
             (
@@ -104,7 +125,7 @@ impl Piece {
             for (number, corners) in [(number, wall(side)), opposite] {
                 if let Some(corners) = corners.filter(|_| number != 0) {
                     let tile = atlas.position(Tile::side(number), 0)?;
-                    self.add_face(corners, origin, tile, block.flat);
+                    self.add_face(corners, position, tile, block.flat);
                 }
             }
         }
@@ -114,19 +135,22 @@ impl Piece {
     fn add_face(
         &mut self,
         corners: [Corner; CORNERS_PER_FACE],
-        origin: [f32; 3],
+        block: [f32; 3],
         tile: [usize; 2],
         see_through: bool,
     ) {
-        self.vertices.extend(corners.map(|corner| Vertex {
-            position: [
-                origin[0] + corner.x,
-                origin[1] + corner.height,
-                origin[2] + corner.y,
-            ],
-            uv: [corner.u, corner.v],
-            tile: tile.map(|position| position as f32),
-            see_through: f32::from(see_through),
+        self.vertices.extend(corners.map(|corner| {
+            Vertex {
+                position: [
+                    block[0] + corner.x,
+                    block[1] + corner.height,
+                    block[2] + corner.y,
+                ]
+                .map(|position| (position * POSITION_UNITS_PER_BLOCK) as u16),
+                see_through: u16::from(see_through),
+                uv: [corner.u, corner.v].map(|position| (position * UV_UNITS_PER_TILE) as u8),
+                tile: tile.map(|position| position as u8),
+            }
         }));
     }
 }

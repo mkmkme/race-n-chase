@@ -2,17 +2,19 @@
 using namespace metal;
 
 constant float HALF_PIXEL = 0.5 / 64.0;
+// The same as in city_mesh.rs.
+constant float POSITION_UNITS_PER_BLOCK = 1024.0;
+constant float UV_UNITS_PER_TILE = 8.0;
 
 struct Vertex {
-    float3 position [[attribute(0)]];
-    float2 uv [[attribute(1)]];
-    float2 tile [[attribute(2)]];
-    float see_through [[attribute(3)]];
+    short4 position_see_through [[attribute(0)]];
+    uchar4 uv_tile [[attribute(1)]];
 };
 
 struct Uniforms {
     float4x4 view_projection;
     float2 atlas_tiles;
+    float2 piece_origin;
 };
 
 struct Varyings {
@@ -23,8 +25,11 @@ struct Varyings {
 };
 
 vertex Varyings vertexShader(Vertex input [[stage_in]], constant Uniforms& u [[buffer(0)]]) {
-    return {u.view_projection * float4(input.position, 1.0), input.uv, input.tile,
-            input.see_through};
+    float3 position = float3(input.position_see_through.xyz) / POSITION_UNITS_PER_BLOCK;
+    position.xz += u.piece_origin;
+    return {u.view_projection * float4(position, 1.0),
+            float2(input.uv_tile.xy) / UV_UNITS_PER_TILE, float2(input.uv_tile.zw),
+            float(input.position_see_through.w)};
 }
 
 fragment float4 fragmentShader(Varyings input [[stage_in]],

@@ -21,9 +21,11 @@ const FACE_INDICES: [u16; 6] = [0, 1, 2, 0, 2, 3];
 struct Uniforms {
     view_projection: [f32; 16],
     atlas_tiles: [f32; 2],
+    piece_origin: [f32; 2],
 }
 
 struct PieceBuffers {
+    origin: [f32; 2],
     vertices: BufferId,
     index_count: i32,
 }
@@ -57,6 +59,7 @@ impl City {
                         uniforms: vec![
                             UniformDesc::new("view_projection", UniformType::Mat4),
                             UniformDesc::new("atlas_tiles", UniformType::Float2),
+                            UniformDesc::new("piece_origin", UniformType::Float2),
                         ],
                     },
                 },
@@ -65,10 +68,8 @@ impl City {
         let pipeline = graphics.new_pipeline(
             &[BufferLayout::default()],
             &[
-                VertexAttribute::new("in_position", VertexFormat::Float3),
-                VertexAttribute::new("in_uv", VertexFormat::Float2),
-                VertexAttribute::new("in_tile", VertexFormat::Float2),
-                VertexAttribute::new("in_see_through", VertexFormat::Float1),
+                VertexAttribute::new("in_position_see_through", VertexFormat::Short4),
+                VertexAttribute::new("in_uv_tile", VertexFormat::Byte4),
             ],
             shader,
             PipelineParams {
@@ -101,6 +102,7 @@ impl City {
         let pieces = pieces
             .iter()
             .map(|piece| PieceBuffers {
+                origin: piece.origin,
                 vertices: graphics.new_buffer(
                     BufferType::VertexBuffer,
                     BufferUsage::Immutable,
@@ -120,13 +122,14 @@ impl City {
     }
 
     pub fn draw(&self, graphics: &mut dyn RenderingBackend, view_projection: Mat4) {
-        let uniforms = Uniforms {
-            view_projection: view_projection.to_cols_array(),
-            atlas_tiles: self.atlas_tiles,
-        };
         graphics.apply_pipeline(&self.pipeline);
-        graphics.apply_uniforms(UniformsSource::table(&uniforms));
         for piece in &self.pieces {
+            let uniforms = Uniforms {
+                view_projection: view_projection.to_cols_array(),
+                atlas_tiles: self.atlas_tiles,
+                piece_origin: piece.origin,
+            };
+            graphics.apply_uniforms(UniformsSource::table(&uniforms));
             graphics.apply_bindings_from_slice(&[piece.vertices], self.indices, &[self.atlas]);
             graphics.draw(0, piece.index_count, 1);
         }
