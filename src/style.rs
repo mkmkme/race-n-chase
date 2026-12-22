@@ -5,6 +5,11 @@ use std::io::{self, Read};
 use log::{debug, warn};
 use thiserror::Error;
 
+use crate::{
+    g24parser::{G24Parser, G24_VERSION},
+    gryparser::{GryParser, GRY_VERSION},
+};
+
 const TILE_SIZE: u64 = 4096;
 const SPRITE_PAGE_SIDE: usize = 256;
 const SPRITE_TYPE_COUNT: usize = 21;
@@ -328,6 +333,8 @@ pub enum StyleError {
     Io(#[from] io::Error),
     #[error("Invalid header magic version, expected {expected}, got {version}")]
     InvalidHeaderMagicVersion { expected: u32, version: u32 },
+    #[error("Unknown style version {0}, expected 325 (GRY) or 336 (G24)")]
+    UnknownVersion(u32),
     #[error("Invalid sprite number, expected 42, got {0}")]
     InvalidSpriteNumber(u32),
     #[error("Tile texture section sizes must be multiples of 4096")]
@@ -340,6 +347,8 @@ pub enum StyleError {
     InvalidDoorCount(i16),
     #[error("Palette index section size must be a multiple of 2")]
     InvalidPaletteIndexSize,
+    #[error("Palette and remap sizes are {palette} and {remap_tables}, expected 768 and 65536")]
+    InvalidPaletteSizes { palette: u32, remap_tables: u32 },
     #[error("Sprite index {0} is out of range")]
     InvalidSpriteIndex(usize),
     #[error("Sprite {0} has an invalid graphics page or rectangle")]
@@ -348,6 +357,20 @@ pub enum StyleError {
     InvalidSpritePalette(usize),
     #[error("Sprite {0} has a delta that does not fit it")]
     InvalidSpriteDelta(usize),
+}
+
+/// Read a style in either format, telling them apart by the version number
+/// they start with.
+pub fn parse_style(mut reader: impl Read) -> Result<Style, StyleError> {
+    let mut version = [0; 4];
+    reader.read_exact(&mut version)?;
+    // The parsers read the version themselves, so put it back.
+    let whole = version.as_slice().chain(reader);
+    match u32::from_le_bytes(version) {
+        G24_VERSION => G24Parser::from_reader(whole).parse_style(),
+        GRY_VERSION => GryParser::from_reader(whole).parse_style(),
+        version => Err(StyleError::UnknownVersion(version)),
+    }
 }
 
 /// The size of the side, lid and aux tile sections, which are padded together

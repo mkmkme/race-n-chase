@@ -63,7 +63,7 @@ fn cli() -> Command {
         .subcommand(
             Command::new("spriteplayer")
                 .about("Display sprites from a GTA style file")
-                .arg(arg!([STYLE_FILENAME] "G24 asset name").default_value("STYLE001.G24")),
+                .arg(arg!([STYLE_FILENAME] "G24 or GRY asset name").default_value("STYLE001.G24")),
         )
 }
 

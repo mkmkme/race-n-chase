@@ -5,8 +5,7 @@ use miniquad::{date, window, EventHandler, KeyCode, KeyMods, PassAction, Renderi
 use race_n_chase::{
     font::{Font, FontParser},
     fxt::parse_fxt_reader,
-    g24parser::G24Parser,
-    style::{CarInfo, SpriteType, Style},
+    style::{parse_style, CarInfo, SpriteType, Style},
 };
 
 mod line;
@@ -52,7 +51,8 @@ const CAR_EXTENT_UNITS: f32 = 128.0;
 pub fn run(style_filename: &str) -> MainResult {
     let (style, first_sprite, bitmap, font, messages) = {
         let mut assets = Assets::new()?;
-        let style = G24Parser::from_reader(assets.open(style_filename)?).parse_style()?;
+        info!("loading style from {style_filename}");
+        let style = parse_style(assets.open(style_filename)?)?;
         if style.sprite_numbers.count_by_type(SpriteType::Ped) == 0 {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,

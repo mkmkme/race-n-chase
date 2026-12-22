@@ -11,7 +11,7 @@ use crate::style::{
     SpriteColors, SpritePlace, Style, StyleError, EXPECTED_SPRITE_NUMBER, REMAPS_PER_CAR,
 };
 
-const HEADER_GRAPHICS_VERSION: u32 = 336;
+pub(crate) const G24_VERSION: u32 = 336;
 const CLUT_PAGE_SIZE: usize = 65536;
 const CLUTS_PER_PAGE: usize = 64;
 
@@ -113,9 +113,9 @@ impl<R: Read> G24Parser<R> {
         };
 
         let version = read_u32()?;
-        if version != HEADER_GRAPHICS_VERSION {
+        if version != G24_VERSION {
             return Err(StyleError::InvalidHeaderMagicVersion {
-                expected: HEADER_GRAPHICS_VERSION,
+                expected: G24_VERSION,
                 version,
             });
         }
