@@ -152,11 +152,11 @@ impl Poses {
 }
 
 #[derive(Clone, Copy)]
-struct Shot {
+pub struct Shot {
     /// How many seconds it was ago.
-    ago: f32,
+    pub ago: f32,
     /// Where the bullet flew, with a length of 1.
-    direction: Vec3,
+    pub direction: Vec3,
 }
 
 pub struct Pedestrian {
@@ -204,6 +204,17 @@ impl Pedestrian {
 
     pub fn is_alive(&self) -> bool {
         self.shot.is_none()
+    }
+
+    /// The shot that killed them, if there was one.
+    pub fn shot(&self) -> Option<Shot> {
+        self.shot
+    }
+
+    /// Whether they are dead and don't fall any more.
+    pub fn is_lying(&self) -> bool {
+        self.shot
+            .is_some_and(|shot| self.dying_sprite(shot) == DYING.len() - 1)
     }
 
     /// Whether they take up the room at `position`.

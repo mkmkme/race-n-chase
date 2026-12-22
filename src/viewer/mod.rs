@@ -8,6 +8,7 @@ use miniquad::{
 };
 use race_n_chase::map::Map;
 
+mod blood;
 mod bullet;
 mod camera;
 mod city;
@@ -31,6 +32,7 @@ mod tile_atlas;
 
 pub use self::keys::keys_help;
 use self::{
+    blood::BloodPainter,
     bullet::Bullet,
     camera::{Camera, Flight, View},
     city::City,
@@ -87,6 +89,7 @@ pub fn run(city: &str) -> MainResult {
         );
         let pedestrian_painter =
             PedestrianPainter::new(graphics.as_mut(), assets.pedestrian_sprites);
+        let blood_painter = BloodPainter::new(graphics.as_mut(), assets.blood_sprites);
         let bullet_painter = OverlayPainter::new(graphics.as_mut(), &FILLS);
         let bullet_shape = Overlay::shown(graphics.as_mut(), vec![Bullet::shape()], Bullet::COLOR);
         let outline_painter = OverlayPainter::new(graphics.as_mut(), &OUTLINES);
@@ -104,6 +107,7 @@ pub fn run(city: &str) -> MainResult {
             city,
             objects,
             pedestrian_painter,
+            blood_painter,
             pedestrian: None,
             view_before_pedestrian: View::TopDown,
             bystanders: Vec::new(),
@@ -144,6 +148,7 @@ struct Viewer {
     city: City,
     objects: Objects,
     pedestrian_painter: PedestrianPainter,
+    blood_painter: BloodPainter,
     /// The camera looks down on them, if there is one.
     pedestrian: Option<Pedestrian>,
     /// What to return to when the pedestrian is removed.
@@ -291,6 +296,10 @@ impl Viewer {
         for pedestrian in self.pedestrian.iter().chain(&self.bystanders) {
             self.pedestrian_painter
                 .draw(graphics, view_projection, pedestrian);
+        }
+        for bystander in &self.bystanders {
+            self.blood_painter
+                .draw(graphics, view_projection, bystander);
         }
         for bullet in &self.bullets {
             let transform = view_projection * bullet.transform();
@@ -456,6 +465,7 @@ impl Drop for Viewer {
         self.city.delete(self.graphics.as_mut());
         self.objects.delete(self.graphics.as_mut());
         self.pedestrian_painter.delete(self.graphics.as_mut());
+        self.blood_painter.delete(self.graphics.as_mut());
         self.bounding_boxes.delete(self.graphics.as_mut());
         self.texture_borders.delete(self.graphics.as_mut());
         self.road_arrows.delete(self.graphics.as_mut());

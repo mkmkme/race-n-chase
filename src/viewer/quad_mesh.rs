@@ -32,6 +32,17 @@ pub fn flat_quad(center: Vec3, rotation: Quat, size: Size, uv: Rect) -> Quad {
     })
 }
 
+/// A flat quad of one pixel around the origin, for a matrix to put anywhere in any
+/// size. Its texture coordinates go from 0 to 1.
+pub fn pixel_quad() -> Quad {
+    let size = Size {
+        width: 1.0,
+        height: 1.0,
+    };
+    let uv = Rect::new(0.0, 0.0, 1.0, 1.0);
+    flat_quad(Vec3::ZERO, Quat::IDENTITY, size, uv)
+}
+
 /// Quads on the graphics card. They are plain vertices because Miniquad cannot
 /// draw instances on Apple silicon: it passes Metal's `baseInstance` in 32 bits
 /// where 64 are read, so that the instances start anywhere.

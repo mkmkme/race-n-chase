@@ -6,6 +6,7 @@ use race_n_chase::{
 };
 
 use super::{
+    blood::BloodSprites,
     city_mesh::{self, Piece},
     pedestrian::PedestrianSprites,
     placed_objects::PlacedObjects,
@@ -22,6 +23,7 @@ pub struct CityAssets {
     pub pieces: Vec<Piece>,
     pub placed_objects: PlacedObjects,
     pub pedestrian_sprites: PedestrianSprites,
+    pub blood_sprites: BloodSprites,
     pub font: Font,
     /// Half as high as `font`.
     pub small_font: Font,
@@ -49,6 +51,7 @@ impl CityAssets {
             pieces: city_mesh::build(&map, &atlas)?,
             placed_objects: PlacedObjects::new(&map, &style)?,
             pedestrian_sprites: PedestrianSprites::new(&style)?,
+            blood_sprites: BloodSprites::new(&style)?,
             messages,
             font: load_font("F_MTEXT.FON")?,
             small_font: load_font("F_MMISS.FON")?,

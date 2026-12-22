@@ -1,14 +1,14 @@
-use glam::{Mat4, Quat, Vec3};
+use glam::Mat4;
 use miniquad::{Comparison, CullFace, PipelineParams, RenderingBackend, TextureId, UniformType};
 use race_n_chase::style::COLORS_PER_PALETTE;
 
 use super::{
     pedestrian::{Pedestrian, PedestrianSprites},
-    quad_mesh::{flat_quad, QuadMesh},
+    quad_mesh::{pixel_quad, QuadMesh},
     sprite_atlas::AtlasSprite,
 };
 use crate::{
-    geometry::{Rect, Size},
+    geometry::Rect,
     shader_pipeline::{Shader, ShaderPipeline, Uniforms},
     texture::new_sharp_texture,
 };
@@ -69,12 +69,6 @@ impl PedestrianPainter {
                 ..PipelineParams::default()
             },
         );
-        let size = Size {
-            width: 1.0,
-            height: 1.0,
-        };
-        let uv = Rect::new(0.0, 0.0, 1.0, 1.0);
-        let pixel = flat_quad(Vec3::ZERO, Quat::IDENTITY, size, uv);
         Self {
             pipeline,
             atlas: new_sharp_texture(graphics, atlas.size(), atlas.pixels()),
@@ -85,7 +79,7 @@ impl PedestrianPainter {
             ),
             outfit_count: outfits.len(),
             sprites,
-            pixel: QuadMesh::new(graphics, &[pixel]),
+            pixel: QuadMesh::new(graphics, &[pixel_quad()]),
         }
     }
 
