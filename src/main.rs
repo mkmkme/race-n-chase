@@ -64,7 +64,7 @@ fn cli() -> Command {
             Command::new("spriteplayer")
                 .about("Display sprites from a GTA style file")
                 .arg(arg!([STYLE_FILENAME] "G24 or GRY asset name").default_value("STYLE001.G24"))
-                .after_help(spriteplayer::KEYS_HELP),
+                .after_help(spriteplayer::keys_help()),
         )
 }
 

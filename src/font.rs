@@ -5,13 +5,16 @@ use std::{
 
 use log::info;
 
+#[derive(Clone)]
 pub struct Character {
     pub width: u8,
     pub data: Vec<u8>,
 }
 
+#[derive(Clone)]
 struct Palette([u8; 256 * 3]);
 
+#[derive(Clone)]
 pub struct Font {
     char_height: u8,
     chars: Vec<Character>,

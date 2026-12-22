@@ -1,7 +1,8 @@
 use miniquad::{
-    Backend, BufferId, BufferLayout, BufferSource, BufferType, BufferUsage, Pipeline,
-    PipelineParams, RenderingBackend, ShaderId, ShaderMeta, ShaderSource, UniformBlockLayout,
-    UniformDesc, UniformType, UniformsSource, VertexAttribute, VertexFormat,
+    Backend, BlendFactor, BlendState, BlendValue, BufferId, BufferLayout, BufferSource, BufferType,
+    BufferUsage, Equation, Pipeline, PipelineParams, RenderingBackend, ShaderId, ShaderMeta,
+    ShaderSource, UniformBlockLayout, UniformDesc, UniformType, UniformsSource, VertexAttribute,
+    VertexFormat,
 };
 
 use crate::{
@@ -57,7 +58,14 @@ impl Lines {
             &[BufferLayout::default()],
             &[VertexAttribute::new("in_position", VertexFormat::Float2)],
             shader,
-            PipelineParams::default(),
+            PipelineParams {
+                color_blend: Some(BlendState::new(
+                    Equation::Add,
+                    BlendFactor::Value(BlendValue::SourceAlpha),
+                    BlendFactor::OneMinusValue(BlendValue::SourceAlpha),
+                )),
+                ..PipelineParams::default()
+            },
         );
         let vertices = graphics.new_buffer(
             BufferType::VertexBuffer,
@@ -116,7 +124,7 @@ impl Lines {
         );
     }
 
-    fn fill_rect(
+    pub fn fill_rect(
         &self,
         graphics: &mut dyn RenderingBackend,
         viewport: Size,

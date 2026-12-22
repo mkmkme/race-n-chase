@@ -10,8 +10,8 @@ use crate::{
 
 struct Glyph {
     texture: TextureId,
-    /// Distance from the start of the text.
-    x: f32,
+    /// Relative to where the text is drawn.
+    position: Point,
     width: f32,
 }
 
@@ -33,8 +33,27 @@ impl FontRenderer {
     }
 
     pub fn set_text(&mut self, graphics: &mut dyn RenderingBackend, text: &str) {
+        self.clear();
+        self.add_text(graphics, text, Point::new(0.0, 0.0));
+    }
+
+    pub fn clear(&mut self) {
         self.glyphs.clear();
-        let mut x = 0.0;
+    }
+
+    pub fn line_height(&self) -> f32 {
+        self.font.character_height().into()
+    }
+
+    /// Add a line of text to what is already there, starting at `position`
+    /// relative to where all of it is drawn. Returns where the line ends.
+    pub fn add_text(
+        &mut self,
+        graphics: &mut dyn RenderingBackend,
+        text: &str,
+        position: Point,
+    ) -> f32 {
+        let mut x = position.x;
         let font = &self.font;
         let height = font.character_height();
         for character in text.bytes() {
@@ -50,12 +69,13 @@ impl FontRenderer {
                 });
                 self.glyphs.push(Glyph {
                     texture,
-                    x,
+                    position: Point::new(x, position.y),
                     width: f32::from(width),
                 });
             }
             x += font.character_advance(glyph);
         }
+        x
     }
 
     pub fn draw(
@@ -65,9 +85,14 @@ impl FontRenderer {
         viewport: Size,
         position: Point,
     ) {
-        let height = f32::from(self.font.character_height());
+        let height = self.line_height();
         for glyph in &self.glyphs {
-            let rect = Rect::new(position.x + glyph.x, position.y, glyph.width, height);
+            let rect = Rect::new(
+                position.x + glyph.position.x,
+                position.y + glyph.position.y,
+                glyph.width,
+                height,
+            );
             quad.draw(graphics, glyph.texture, viewport, rect);
         }
     }

@@ -8,9 +8,11 @@ use race_n_chase::{
     style::{parse_style, CarInfo, SpriteType, Style},
 };
 
+mod help;
 mod line;
 
-use self::line::Lines;
+pub use self::help::terminal_text as keys_help;
+use self::{help::HelpOverlay, line::Lines};
 use crate::{
     assets::Assets,
     car_sprite::CarSprite,
@@ -49,29 +51,6 @@ const DOOR_MARKER_COLOR: Color = Color::WHITE;
 /// Car records give their size in units of 1/128 of a world unit per side.
 const CAR_EXTENT_UNITS: f32 = 128.0;
 
-pub const KEYS_HELP: &str = "\
-Keys:
-  = -          zoom in / out
-  , .          previous / next frame
-  n m          previous / next sprite type
-  Tab          switch between a white and a black background
-  F2           toggle the bounding box
-  F3           toggle the sprite border
-  F5           start the animation at the current frame
-  F6           end the animation at the current frame
-  F7           play or stop the animation
-  F8           toggle car mode
-  Esc          quit
-
-In car mode:
-  , .          previous / next model
-  Shift + , .  previous / next model that exists
-  n m          previous / next remap
-  k l          previous / next delta (damage, door and siren stages)
-  Space        keep the current delta visible, or release it
-  1 2 3 4      open or close a door (if it exists)
-  s            toggle the siren (if it exists)";
-
 pub fn run(style_filename: &str) -> MainResult {
     let (style, first_sprite, bitmap, font, messages) = {
         let mut assets = Assets::new()?;
@@ -98,7 +77,8 @@ pub fn run(style_filename: &str) -> MainResult {
         let quad = TexturedQuad::new(graphics.as_mut());
         let lines = Lines::new(graphics.as_mut());
         let cache = SpriteCache::new(graphics.as_mut(), first_sprite, &bitmap);
-        let label = FontRenderer::new(graphics.as_mut(), font, "");
+        let label = FontRenderer::new(graphics.as_mut(), font.clone(), "");
+        let help = HelpOverlay::new(graphics.as_mut(), font);
         let mut player = SpritePlayer {
             graphics,
             quad,
@@ -119,6 +99,7 @@ pub fn run(style_filename: &str) -> MainResult {
             car_sprite: None,
             messages,
             label,
+            help,
         };
         player.update_label();
         Box::new(player)
@@ -174,6 +155,7 @@ struct SpritePlayer {
     car_sprite: Option<CarSprite>,
     messages: HashMap<String, String>,
     label: FontRenderer,
+    help: HelpOverlay,
 }
 
 struct Playback {
@@ -433,12 +415,21 @@ impl EventHandler for SpritePlayer {
 
         self.label
             .draw(graphics, &self.quad, viewport, LABEL_POSITION);
+        self.help.draw(graphics, &self.quad, &self.lines, viewport);
         graphics.end_render_pass();
         graphics.commit_frame();
     }
 
     fn resize_event(&mut self, _width: f32, _height: f32) {
         window::schedule_update();
+    }
+
+    // Which key types a question mark depends on the keyboard layout.
+    fn char_event(&mut self, character: char, _modifiers: KeyMods, repeat: bool) {
+        if character == '?' && !repeat {
+            self.help.toggle();
+            window::schedule_update();
+        }
     }
 
     fn key_down_event(&mut self, key: KeyCode, modifiers: KeyMods, _repeat: bool) {
@@ -469,6 +460,8 @@ impl EventHandler for SpritePlayer {
             }
             KeyCode::F8 => {
                 self.car_mode = !self.car_mode;
+                self.help
+                    .set_car_mode(self.graphics.as_mut(), self.car_mode);
                 let result = if self.car_mode {
                     self.select_car(self.car_model)
                 } else {
@@ -601,6 +594,7 @@ impl Drop for SpritePlayer {
     fn drop(&mut self) {
         self.cache.clear(self.graphics.as_mut());
         self.label.delete(self.graphics.as_mut());
+        self.help.delete(self.graphics.as_mut());
         self.lines.delete(self.graphics.as_mut());
         self.quad.delete(self.graphics.as_mut());
     }
