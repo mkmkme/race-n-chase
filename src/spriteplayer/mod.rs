@@ -1,30 +1,30 @@
-use std::{collections::HashMap, io, ops::RangeInclusive};
+use std::{io, ops::RangeInclusive};
 
 use main_error::MainResult;
 use miniquad::{date, window, EventHandler, KeyCode, KeyMods, PassAction, RenderingBackend};
 use race_n_chase::{
     font::{Font, FontParser},
-    fxt::parse_fxt_reader,
     style::{parse_style, CarInfo, SpriteType, Style},
 };
 
-mod help;
-mod line;
+mod keys;
 
-pub use self::help::terminal_text as keys_help;
-use self::{help::HelpOverlay, line::Lines};
+pub use self::keys::keys_help;
+use self::keys::{CAR_KEYS, COMMON_KEYS, SPRITE_KEYS};
 use crate::{
     assets::Assets,
     car_sprite::CarSprite,
     color::Color,
     font_renderer::FontRenderer,
     geometry::{Point, Rect, Size},
+    help::HelpOverlay,
+    line::Lines,
+    messages::Messages,
     sprite_cache::{SpriteCache, SpriteIdentifier},
     textured_quad::TexturedQuad,
     window::{viewer_config, viewport, ResizeRedraw},
 };
 
-const MESSAGES_FILENAME: &str = "ENGLISH.FXT";
 const INITIAL_CAMERA_HEIGHT: f32 = 5.0;
 const ZOOM_STEP: f32 = 0.5;
 const PED_ELEVATION: f32 = 0.01;
@@ -59,9 +59,7 @@ pub fn run(style_filename: &str) -> MainResult {
             )
             .into());
         }
-        info!("loading message db from {MESSAGES_FILENAME}");
-        info!("Trying to load file {MESSAGES_FILENAME}");
-        let messages = parse_fxt_reader(assets.open(MESSAGES_FILENAME)?)?;
+        let messages = Messages::load(&mut assets)?;
         let font = Font::new(&mut FontParser::from_reader(assets.open("F_MTEXT.FON")?))?;
         let sprite = SpriteIdentifier::base(style.sprite_numbers.reindex(0, SpriteType::Ped));
         let bitmap = SpriteCache::load_bitmap(&style, sprite)?;
@@ -74,7 +72,7 @@ pub fn run(style_filename: &str) -> MainResult {
         let lines = Lines::new(graphics.as_mut());
         let cache = SpriteCache::new(graphics.as_mut(), first_sprite, &bitmap);
         let label = FontRenderer::new(graphics.as_mut(), font.clone(), "");
-        let help = HelpOverlay::new(graphics.as_mut(), font);
+        let help = HelpOverlay::new(graphics.as_mut(), font, &[COMMON_KEYS, SPRITE_KEYS]);
         let mut player = SpritePlayer {
             graphics,
             quad,
@@ -131,7 +129,7 @@ struct SpritePlayer {
     car_model: u8,
     /// Set in car mode, if the chosen model exists.
     car_sprite: Option<CarSprite>,
-    messages: HashMap<String, String>,
+    messages: Messages,
     label: FontRenderer,
     help: HelpOverlay,
     resize_redraw: ResizeRedraw,
@@ -202,15 +200,7 @@ impl SpritePlayer {
         let text = if self.car_mode {
             match self.style.find_car_by_model(self.car_model) {
                 Some(car) => {
-                    let key = format!("car{}", self.car_model);
-                    let name = self.messages.get(&key).map_or_else(
-                        || {
-                            // OpenGTA also logs the whole message table.
-                            error!("string lookup failed for key: {key}");
-                            "ERROR"
-                        },
-                        String::as_str,
-                    );
+                    let name = self.messages.get(&format!("car{}", self.car_model));
                     format!(
                         "{} model: {} name: {name}",
                         car.vehicle_type_name(),
@@ -436,8 +426,9 @@ impl EventHandler for SpritePlayer {
             }
             KeyCode::F8 => {
                 self.car_mode = !self.car_mode;
+                let mode_keys = if self.car_mode { CAR_KEYS } else { SPRITE_KEYS };
                 self.help
-                    .set_car_mode(self.graphics.as_mut(), self.car_mode);
+                    .set_keys(self.graphics.as_mut(), &[COMMON_KEYS, mode_keys]);
                 let result = if self.car_mode {
                     self.select_car(self.car_model)
                 } else {
