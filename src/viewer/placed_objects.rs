@@ -7,7 +7,7 @@ use race_n_chase::{
 };
 
 use super::{
-    quad_mesh::{Quad, Vertex},
+    quad_mesh::{flat_quad, Quad, PIXELS_PER_BLOCK},
     sprite_atlas::SpriteAtlas,
 };
 use crate::{
@@ -15,7 +15,6 @@ use crate::{
     sprite_cache::SpriteIdentifier,
 };
 
-const PIXELS_PER_BLOCK: f32 = MapObject::PIXELS_PER_BLOCK as f32;
 /// How far objects are above where the map puts them, in blocks, which keeps
 /// them clear of the ground.
 const ELEVATION: f32 = 0.05;
@@ -161,15 +160,7 @@ impl PlacedObject {
     /// texture coordinates of the quad cover.
     fn quad(&self, size: Size, elevation: f32, uv: Rect) -> Quad {
         let center = self.position + Vec3::Y * elevation;
-        [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]].map(|[right, down]| {
-            let from_center =
-                Vec3::new((right - 0.5) * size.width, 0.0, (down - 0.5) * size.height)
-                    / PIXELS_PER_BLOCK;
-            Vertex {
-                position: (center + self.rotation * from_center).to_array(),
-                uv: [uv.x + right * uv.width, uv.y + down * uv.height],
-            }
-        })
+        flat_quad(center, self.rotation, size, uv)
     }
 
     /// The bottom and top of the object's box, which starts at the object and,

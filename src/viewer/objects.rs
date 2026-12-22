@@ -1,7 +1,10 @@
 use glam::Mat4;
 use miniquad::{Comparison, CullFace, PipelineParams, RenderingBackend, TextureId, UniformType};
 
-use super::{placed_objects::PlacedObjects, quad_mesh::QuadMesh};
+use super::{
+    quad_mesh::{Quad, QuadMesh},
+    sprite_atlas::SpriteAtlas,
+};
 use crate::{
     shader_pipeline::{Shader, ShaderPipeline, Uniforms},
     texture::new_sharp_texture,
@@ -33,7 +36,7 @@ pub struct Objects {
 }
 
 impl Objects {
-    pub fn new(graphics: &mut dyn RenderingBackend, placed: &PlacedObjects) -> Self {
+    pub fn new(graphics: &mut dyn RenderingBackend, atlas: &SpriteAtlas, sprites: &[Quad]) -> Self {
         let pipeline = ShaderPipeline::new(
             graphics,
             &SHADER,
@@ -49,8 +52,8 @@ impl Objects {
             },
         );
 
-        let atlas = new_sharp_texture(graphics, placed.atlas.size(), placed.atlas.pixels());
-        let sprites = QuadMesh::new(graphics, &placed.sprites);
+        let atlas = new_sharp_texture(graphics, atlas.size(), atlas.pixels());
+        let sprites = QuadMesh::new(graphics, sprites);
         Self {
             pipeline,
             atlas,

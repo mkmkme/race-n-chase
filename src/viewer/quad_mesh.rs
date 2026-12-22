@@ -1,6 +1,13 @@
+use glam::{Quat, Vec3};
 use miniquad::{RenderingBackend, TextureId, VertexAttribute, VertexFormat};
+use race_n_chase::map::MapObject;
 
-use crate::quad_buffers::{QuadIndices, QuadVertices, CORNERS_PER_QUAD};
+use crate::{
+    geometry::{Rect, Size},
+    quad_buffers::{QuadIndices, QuadVertices, CORNERS_PER_QUAD},
+};
+
+pub const PIXELS_PER_BLOCK: f32 = MapObject::PIXELS_PER_BLOCK as f32;
 
 #[repr(C)]
 pub struct Vertex {
@@ -11,6 +18,19 @@ pub struct Vertex {
 
 /// The corners of a quad, counterclockwise as seen from its front.
 pub type Quad = [Vertex; CORNERS_PER_QUAD];
+
+/// A quad that lies flat around `center`, turned by `rotation`. `size` is in
+/// pixels; `uv` is what the texture coordinates of the quad cover.
+pub fn flat_quad(center: Vec3, rotation: Quat, size: Size, uv: Rect) -> Quad {
+    [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]].map(|[right, down]| {
+        let from_center = Vec3::new((right - 0.5) * size.width, 0.0, (down - 0.5) * size.height)
+            / PIXELS_PER_BLOCK;
+        Vertex {
+            position: (center + rotation * from_center).to_array(),
+            uv: [uv.x + right * uv.width, uv.y + down * uv.height],
+        }
+    })
+}
 
 /// Quads on the graphics card. They are plain vertices because Miniquad cannot
 /// draw instances on Apple silicon: it passes Metal's `baseInstance` in 32 bits

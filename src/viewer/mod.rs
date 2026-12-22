@@ -18,6 +18,7 @@ mod hud;
 mod keys;
 mod objects;
 mod overlay;
+mod pedestrian;
 mod placed_objects;
 mod quad_mesh;
 mod road_arrows;
@@ -32,6 +33,7 @@ use self::{
     hud::Hud,
     objects::Objects,
     overlay::{Overlay, OverlayPainter, ARROWS, OUTLINES},
+    pedestrian::{Pedestrian, PedestrianSprites},
     placed_objects::PlacedObjects,
     tile_animations::TileAnimations,
     tile_atlas::TileAtlas,
@@ -50,13 +52,15 @@ pub const CITIES: [&str; 3] = ["NYC", "SANB", "MIAMI"];
 const INITIAL_POSITION: Vec3 = Vec3::new(12.0, 12.0, 20.0);
 /// Above the middle of the city, high enough to see all of it, as in OpenGTA.
 const OVERVIEW_POSITION: Vec3 = Vec3::new(128.0, 230.0, 128.0);
+/// How far the camera is above the pedestrian, in blocks, as in OpenGTA.
+const HEIGHT_ABOVE_PEDESTRIAN: f32 = 5.0;
 /// How long the first frame of a movement is taken to be, in seconds.
 const FIRST_FRAME_TIME: f64 = 1.0 / 60.0;
 /// Longer frames, in seconds, slow the camera down rather than make it jump.
 const LONGEST_FRAME_TIME: f64 = 0.1;
 
 pub fn run(city: &str) -> MainResult {
-    let (map, atlas, animations, pieces, placed_objects, font, messages) = {
+    let (map, atlas, animations, pieces, placed_objects, pedestrian_sprites, font, messages) = {
         let mut assets = Assets::new()?;
         let map_filename = format!("{city}.CMP");
         info!("loading map: {map_filename}");
@@ -68,6 +72,7 @@ pub fn run(city: &str) -> MainResult {
         let animations = TileAnimations::new(&style, &atlas)?;
         let pieces = city_mesh::build(&map, &atlas)?;
         let placed_objects = PlacedObjects::new(&map, &style)?;
+        let pedestrian_sprites = PedestrianSprites::new(&style)?;
         let messages = Messages::load(&mut assets)?;
         let font = Font::new(&mut FontParser::from_reader(assets.open("F_MTEXT.FON")?))?;
         (
@@ -76,6 +81,7 @@ pub fn run(city: &str) -> MainResult {
             animations,
             pieces,
             placed_objects,
+            pedestrian_sprites,
             font,
             messages,
         )
@@ -88,7 +94,16 @@ pub fn run(city: &str) -> MainResult {
         let lines = Lines::new(graphics.as_mut());
         let hud = Hud::new(graphics.as_mut(), font, messages, now);
         let city = City::new(graphics.as_mut(), &atlas, &pieces);
-        let objects = Objects::new(graphics.as_mut(), &placed_objects);
+        let objects = Objects::new(
+            graphics.as_mut(),
+            &placed_objects.atlas,
+            &placed_objects.sprites,
+        );
+        let pedestrian_sprites = Objects::new(
+            graphics.as_mut(),
+            &pedestrian_sprites.atlas,
+            &pedestrian_sprites.sprites,
+        );
         let outline_painter = OverlayPainter::new(graphics.as_mut(), &OUTLINES);
         let arrow_painter = OverlayPainter::new(graphics.as_mut(), &ARROWS);
         let road_arrows = Overlay::hidden(road_arrows::build(&map), Color::WHITE);
@@ -102,6 +117,9 @@ pub fn run(city: &str) -> MainResult {
             city_name,
             city,
             objects,
+            pedestrian_sprites,
+            pedestrian: None,
+            view_before_pedestrian: View::TopDown,
             outline_painter,
             arrow_painter,
             road_arrows,
@@ -126,6 +144,11 @@ struct Viewer {
     city_name: String,
     city: City,
     objects: Objects,
+    pedestrian_sprites: Objects,
+    /// The camera looks down on them, if there is one.
+    pedestrian: Option<Pedestrian>,
+    /// What to return to when the pedestrian is removed.
+    view_before_pedestrian: View,
     outline_painter: OverlayPainter,
     arrow_painter: OverlayPainter,
     road_arrows: Overlay,
@@ -156,6 +179,23 @@ impl Viewer {
         self.hud.resume(date::now());
     }
 
+    fn toggle_pedestrian(&mut self) {
+        if self.pedestrian.take().is_some() {
+            self.set_view(self.view_before_pedestrian);
+        } else {
+            self.view_before_pedestrian = self.camera.view;
+            self.place_pedestrian();
+        }
+    }
+
+    /// Put the pedestrian on the ground below the camera.
+    fn place_pedestrian(&mut self) {
+        let pedestrian = Pedestrian::below(self.camera.position, &self.map);
+        self.camera.position = pedestrian.position + Vec3::Y * HEIGHT_ABOVE_PEDESTRIAN;
+        self.set_view(View::TopDown);
+        self.pedestrian = Some(pedestrian);
+    }
+
     fn mouse_turns_camera(&self) -> bool {
         self.camera.view == View::Free && !self.shows_map
     }
@@ -180,6 +220,10 @@ impl Viewer {
         let view_projection = self.camera.view_projection(viewport, backend);
         self.city.draw(graphics, view_projection);
         self.objects.draw(graphics, view_projection);
+        if let Some(pedestrian) = &self.pedestrian {
+            self.pedestrian_sprites
+                .draw(graphics, view_projection * pedestrian.transform());
+        }
         self.arrow_painter
             .draw(graphics, view_projection, &self.road_arrows);
         for outlines in [&self.bounding_boxes, &self.texture_borders] {
@@ -262,6 +306,18 @@ impl EventHandler for Viewer {
                 window::quit();
                 return;
             }
+            KeyCode::F2 if !repeat => self.bounding_boxes.toggle(self.graphics.as_mut()),
+            KeyCode::F3 if !repeat => self.texture_borders.toggle(self.graphics.as_mut()),
+            KeyCode::F4 if !repeat => self.toggle_pedestrian(),
+            KeyCode::F5 if !repeat => self.road_arrows.toggle(self.graphics.as_mut()),
+            KeyCode::F9 if !repeat => self.city.shows_tiles = !self.city.shows_tiles,
+            KeyCode::F10 if !repeat => self.city.shows_edges = !self.city.shows_edges,
+            KeyCode::P if !repeat => {
+                self.print_position();
+                return;
+            }
+            // The camera stays above the pedestrian.
+            _ if self.pedestrian.is_some() => return,
             KeyCode::Left => self.camera.position += Vec3::NEG_X,
             KeyCode::Right => self.camera.position += Vec3::X,
             KeyCode::Up => self.camera.position += Vec3::NEG_Z,
@@ -276,15 +332,6 @@ impl EventHandler for Viewer {
             }
             KeyCode::W => self.camera.flight = Some(Flight::Forwards),
             KeyCode::S => self.camera.flight = Some(Flight::Backwards),
-            KeyCode::F2 if !repeat => self.bounding_boxes.toggle(self.graphics.as_mut()),
-            KeyCode::F3 if !repeat => self.texture_borders.toggle(self.graphics.as_mut()),
-            KeyCode::F5 if !repeat => self.road_arrows.toggle(self.graphics.as_mut()),
-            KeyCode::F9 if !repeat => self.city.shows_tiles = !self.city.shows_tiles,
-            KeyCode::F10 if !repeat => self.city.shows_edges = !self.city.shows_edges,
-            KeyCode::P if !repeat => {
-                self.print_position();
-                return;
-            }
             KeyCode::R if !repeat => self.camera.orbiting = !self.camera.orbiting,
             KeyCode::G if !repeat => self.camera.gravity = !self.camera.gravity,
             _ => return,
@@ -309,6 +356,9 @@ impl EventHandler for Viewer {
         if let Some(position) = city_map::position_at(viewport, point) {
             self.camera.position.x = position.x;
             self.camera.position.z = position.y;
+            if self.pedestrian.is_some() {
+                self.place_pedestrian();
+            }
             self.toggle_map();
             window::schedule_update();
         }
@@ -337,6 +387,7 @@ impl Drop for Viewer {
     fn drop(&mut self) {
         self.city.delete(self.graphics.as_mut());
         self.objects.delete(self.graphics.as_mut());
+        self.pedestrian_sprites.delete(self.graphics.as_mut());
         self.bounding_boxes.delete(self.graphics.as_mut());
         self.texture_borders.delete(self.graphics.as_mut());
         self.road_arrows.delete(self.graphics.as_mut());
