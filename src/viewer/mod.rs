@@ -1,4 +1,8 @@
-use std::hash::{BuildHasher, RandomState};
+use std::{
+    hash::{BuildHasher, RandomState},
+    thread,
+    time::Duration,
+};
 
 use glam::Vec3;
 use main_error::MainResult;
@@ -77,6 +81,9 @@ const HEIGHT_ABOVE_PEDESTRIAN: f32 = 5.0;
 const FIRST_FRAME_TIME: f64 = 1.0 / 60.0;
 /// Longer frames, in seconds, slow movements down rather than make them jump.
 const LONGEST_FRAME_TIME: f64 = 0.1;
+/// How long to wait before looking again whether a tile has changed. Input waits
+/// as long, so keep it about as short as a frame.
+const IDLE_TIME: Duration = Duration::from_millis(10);
 
 pub fn run(city: &str) -> MainResult {
     let assets = CityAssets::load(city)?;
@@ -152,6 +159,7 @@ pub fn run(city: &str) -> MainResult {
             camera: Camera::new(INITIAL_POSITION),
             shows_map: false,
             last_moved: None,
+            needs_redraw: true,
             resize_redraw: ResizeRedraw::default(),
         })
     });
@@ -205,10 +213,17 @@ struct Viewer {
     shows_map: bool,
     /// When the camera or the pedestrian last moved, unless both are at rest.
     last_moved: Option<f64>,
+    /// Whether the window does not show how things are any more.
+    needs_redraw: bool,
     resize_redraw: ResizeRedraw,
 }
 
 impl Viewer {
+    fn request_redraw(&mut self) {
+        self.needs_redraw = true;
+        window::schedule_update();
+    }
+
     fn set_view(&mut self, view: View) {
         self.camera.view = view;
         self.update_cursor();
@@ -426,6 +441,8 @@ impl EventHandler for Viewer {
             .map_or(FIRST_FRAME_TIME, |last_moved| now - last_moved)
             .clamp(0.0, LONGEST_FRAME_TIME);
         let moved = !self.shows_map && self.advance(elapsed as f32);
+        // What moved until now has to be shown at rest once.
+        let was_moving = self.last_moved.is_some();
         self.last_moved = moved.then_some(now);
         let Self {
             graphics,
@@ -433,17 +450,28 @@ impl EventHandler for Viewer {
             animations,
             ..
         } = self;
-        animations.update(now - self.started, |position, pixels| {
+        let tiles_changed = animations.update(now - self.started, |position, pixels| {
             city.replace_tile(graphics.as_mut(), position, pixels);
         });
         let is_wanted = self.pedestrian.is_some() && self.score.is_wanted();
+        self.needs_redraw |= moved || was_moving || is_wanted || tiles_changed;
         if moved || is_wanted || !self.animations.is_empty() {
             // The event loop blocks, so keep it running while things move.
             window::schedule_update();
         }
+        if self.graphics.info().backend != Backend::Metal {
+            // Miniquad swaps the buffers of OpenGL even if nothing is drawn.
+            self.needs_redraw = true;
+        }
+        if !self.needs_redraw {
+            thread::sleep(IDLE_TIME);
+        }
     }
 
     fn draw(&mut self) {
+        if !self.needs_redraw {
+            return;
+        }
         let Some(viewport) = viewport() else {
             return;
         };
@@ -460,17 +488,18 @@ impl EventHandler for Viewer {
         let graphics = self.graphics.as_mut();
         graphics.end_render_pass();
         graphics.commit_frame();
-        self.resize_redraw.frame_drawn();
+        self.needs_redraw = self.resize_redraw.frame_drawn();
     }
 
     fn resize_event(&mut self, _width: f32, _height: f32) {
+        self.needs_redraw = true;
         self.resize_redraw.window_resized();
     }
 
     fn char_event(&mut self, character: char, _modifiers: KeyMods, repeat: bool) {
         if character == '?' && !repeat && !self.shows_map {
             self.hud.toggle_help();
-            window::schedule_update();
+            self.request_redraw();
         }
     }
 
@@ -504,7 +533,7 @@ impl EventHandler for Viewer {
                 }
             }
         }
-        window::schedule_update();
+        self.request_redraw();
     }
 
     fn key_up_event(&mut self, key: KeyCode, _modifiers: KeyMods) {
@@ -531,14 +560,14 @@ impl EventHandler for Viewer {
                 self.place_pedestrian();
             }
             self.toggle_map();
-            window::schedule_update();
+            self.request_redraw();
         }
     }
 
     fn raw_mouse_motion(&mut self, right: f32, down: f32) {
         if self.mouse_turns_camera() {
             self.camera.turn(right, down);
-            window::schedule_update();
+            self.request_redraw();
         }
     }
 

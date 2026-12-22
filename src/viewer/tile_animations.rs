@@ -43,15 +43,19 @@ impl TileAnimations {
     }
 
     /// Hand the tiles that have changed to `show`, as their columns and rows in
-    /// the atlas and their RGBA pixels. `time` is in seconds.
-    pub fn update(&mut self, time: f64, mut show: impl FnMut([usize; 2], &[u8])) {
+    /// the atlas and their RGBA pixels. `time` is in seconds. Returns whether there
+    /// were any.
+    pub fn update(&mut self, time: f64, mut show: impl FnMut([usize; 2], &[u8])) -> bool {
+        let mut changed = false;
         for tile in &mut self.tiles {
             let frame = (time / tile.frame_time) as usize % tile.frames.len();
             if frame != tile.shown {
                 tile.shown = frame;
                 show(tile.position, &tile.frames[frame]);
+                changed = true;
             }
         }
+        changed
     }
 }
 

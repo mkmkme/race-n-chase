@@ -55,10 +55,13 @@ impl ResizeRedraw {
         window::schedule_update();
     }
 
-    pub fn frame_drawn(&mut self) {
-        if std::mem::take(&mut self.pending) {
+    /// Returns whether another frame has to follow, which this asks for.
+    pub fn frame_drawn(&mut self) -> bool {
+        let pending = std::mem::take(&mut self.pending);
+        if pending {
             window::schedule_update();
         }
+        pending
     }
 }
 
