@@ -179,4 +179,39 @@ mod tests {
             "Message with closing bracket] inside"
         );
     }
+
+    /// Encodes text the way FXT files store it, the inverse of
+    /// `FileDecoder::decode_char`.
+    fn encode(text: &str) -> Vec<u8> {
+        text.bytes()
+            .enumerate()
+            .map(|(position, byte)| {
+                let shift = if position <= 7 { 0x63 << position } else { 0 };
+                ((u32::from(byte) + 1 + shift) % 256) as u8
+            })
+            .collect()
+    }
+
+    #[test]
+    fn decoder_undoes_the_header_shift() {
+        // 0x5b ('[') + 1 + 0x63, and 0x31 ('1') + 1 + (0x63 << 1), mod 256.
+        let decoded: String = file_decoder::FileDecoder::from_reader(&[0xbf, 0xf8][..]).collect();
+        assert_eq!(decoded, "[1");
+    }
+
+    #[test]
+    fn decoder_shifts_later_bytes_by_one() {
+        let mut bytes = encode("[1001]He");
+        bytes.extend_from_slice(b"mmp");
+        let decoded: String = file_decoder::FileDecoder::from_reader(&bytes[..]).collect();
+        assert_eq!(decoded, "[1001]Hello");
+    }
+
+    #[test]
+    fn parse_fxt_reader_reads_encoded_messages() {
+        let map = parse_fxt_reader(&encode("[car0]Beast GTS\0[car1]Bug\0")[..]);
+        assert_eq!(map.len(), 2);
+        assert_eq!(map["car0"], "Beast GTS");
+        assert_eq!(map["car1"], "Bug");
+    }
 }
