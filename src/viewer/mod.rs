@@ -16,6 +16,7 @@ mod city_assets;
 mod city_map;
 mod city_mesh;
 mod crowd;
+mod effect_sprites;
 mod explosion;
 mod hud;
 mod keys;

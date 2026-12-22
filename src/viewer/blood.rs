@@ -3,12 +3,9 @@ use miniquad::RenderingBackend;
 use race_n_chase::style::{SpriteType, Style, StyleError};
 
 use super::{
-    objects::Objects,
+    effect_sprites::{EffectPainter, EffectSprites},
     pedestrian::Pedestrian,
-    quad_mesh::pixel_quad,
-    sprite_atlas::{AtlasSprite, SpriteAtlas},
 };
-use crate::sprite_cache::SpriteIdentifier;
 
 /// The object sprites of a bullet that hits something. OpenGTA draws neither
 /// these nor the blood, but the original game does.
@@ -38,37 +35,18 @@ const DROPS_DEPTH: f32 = 0.02;
 /// How far the stain is below somebody, in blocks.
 const STAIN_DEPTH: f32 = 0.04;
 
-pub struct BloodSprites {
-    atlas: SpriteAtlas,
-    /// The spark first, then the drops, then the stain.
-    sprites: Vec<AtlasSprite>,
-}
-
-impl BloodSprites {
-    pub fn new(style: &Style) -> Result<Self, StyleError> {
-        let ids = SPARK.into_iter().chain([DROPS, STAIN]).map(|number| {
-            SpriteIdentifier::base(style.sprite_numbers.reindex(number, SpriteType::Object))
-        });
-        let atlas = SpriteAtlas::new(style, ids.clone())?;
-        let sprites = ids.filter_map(|id| atlas.get(id)).collect();
-        Ok(Self { atlas, sprites })
-    }
+/// The sprites of [`BloodPainter`]: the spark first, then the drops, then the stain.
+pub fn load_sprites(style: &Style) -> Result<EffectSprites, StyleError> {
+    let numbers = SPARK.into_iter().chain([DROPS, STAIN]);
+    EffectSprites::new(style, SpriteType::Object, numbers)
 }
 
 /// Draws the blood of pedestrians who were shot.
-pub struct BloodPainter {
-    /// One pixel around the origin, to stretch over what a sprite covers.
-    pixel: Objects,
-    sprites: Vec<AtlasSprite>,
-}
+pub struct BloodPainter(EffectPainter);
 
 impl BloodPainter {
-    pub fn new(graphics: &mut dyn RenderingBackend, sprites: BloodSprites) -> Self {
-        let BloodSprites { atlas, sprites } = sprites;
-        Self {
-            pixel: Objects::new(graphics, &atlas, &[pixel_quad()]),
-            sprites,
-        }
+    pub fn new(graphics: &mut dyn RenderingBackend, sprites: EffectSprites) -> Self {
+        Self(EffectPainter::new(graphics, sprites))
     }
 
     pub fn draw(
@@ -84,16 +62,9 @@ impl BloodPainter {
         let side = back.cross(Vec3::Y);
         let rotation = Quat::from_rotation_y(shot.direction.x.atan2(shot.direction.z));
         let mut draw_sprite = |sprite: usize, offset: Vec3| {
-            let Some(sprite) = self.sprites.get(sprite) else {
-                return;
-            };
-            let transform = Mat4::from_scale_rotation_translation(
-                Vec3::new(sprite.size.width, 1.0, sprite.size.height),
-                rotation,
-                pedestrian.position + offset,
-            );
-            self.pixel
-                .draw(graphics, view_projection * transform, sprite.area);
+            let position = pedestrian.position + offset;
+            self.0
+                .draw(graphics, view_projection, sprite, position, rotation);
         };
         let spark = (shot.ago * SPARK_SPEED) as usize;
         if spark < SPARK.len() {
@@ -110,6 +81,6 @@ impl BloodPainter {
     }
 
     pub fn delete(&self, graphics: &mut dyn RenderingBackend) {
-        self.pixel.delete(graphics);
+        self.0.delete(graphics);
     }
 }
