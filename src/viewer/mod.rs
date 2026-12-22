@@ -322,7 +322,7 @@ impl EventHandler for Viewer {
             }
             _ => {
                 if let Some(pedestrian) = &mut self.pedestrian {
-                    pedestrian.key_down(key);
+                    pedestrian.key_down(key, repeat);
                 } else {
                     self.move_camera(key, repeat);
                 }
