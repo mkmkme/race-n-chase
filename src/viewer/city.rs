@@ -5,6 +5,7 @@ use miniquad::{
     ShaderSource, TextureId, UniformBlockLayout, UniformDesc, UniformType, UniformsSource,
     VertexAttribute, VertexFormat,
 };
+use race_n_chase::tiles::TILE_SIDE;
 
 use super::{
     city_mesh::{Piece, CORNERS_PER_FACE},
@@ -133,6 +134,18 @@ impl City {
             graphics.apply_bindings_from_slice(&[piece.vertices], self.indices, &[self.atlas]);
             graphics.draw(0, piece.index_count, 1);
         }
+    }
+
+    /// Change the RGBA pixels of the tile at a column and row of the atlas.
+    pub fn replace_tile(
+        &self,
+        graphics: &mut dyn RenderingBackend,
+        position: [usize; 2],
+        pixels: &[u8],
+    ) {
+        let [x, y] = position.map(|tiles| (tiles * TILE_SIDE) as i32);
+        let side = TILE_SIDE as i32;
+        graphics.texture_update_part(self.atlas, x, y, side, side, pixels);
     }
 
     pub fn delete(&self, graphics: &mut dyn RenderingBackend) {

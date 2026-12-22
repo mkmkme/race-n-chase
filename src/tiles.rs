@@ -43,6 +43,13 @@ impl Tile {
             number,
         }
     }
+
+    pub fn aux(number: u8) -> Self {
+        Self {
+            kind: TileKind::Aux,
+            number,
+        }
+    }
 }
 
 /// The pixels of all tiles as colour indices, in rows of four tiles.
@@ -103,9 +110,9 @@ impl Tiles {
 pub struct TileAnimation {
     /// The side or lid that is animated.
     pub tile: Tile,
-    /// OpenGTA ignores this and does not say what its unit is.
+    /// How long each frame stays, apparently in game cycles. OpenGTA ignores it.
     pub speed: u8,
-    /// The numbers of the aux tiles to show in turn.
+    /// The numbers of the aux tiles to show in turn, after the tile itself.
     pub frames: Vec<u8>,
 }
 

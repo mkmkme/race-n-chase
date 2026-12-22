@@ -9,11 +9,13 @@ use race_n_chase::{
 mod camera;
 mod city;
 mod city_mesh;
+mod tile_animations;
 mod tile_atlas;
 
 use self::{
     camera::{Camera, Flight, View},
     city::City,
+    tile_animations::TileAnimations,
     tile_atlas::TileAtlas,
 };
 use crate::{
@@ -30,7 +32,7 @@ const FIRST_FRAME_TIME: f64 = 1.0 / 60.0;
 const LONGEST_FRAME_TIME: f64 = 0.1;
 
 pub fn run(city: &str) -> MainResult {
-    let (map, atlas, pieces) = {
+    let (map, atlas, animations, pieces) = {
         let mut assets = Assets::new()?;
         let map_filename = format!("{city}.CMP");
         info!("loading map: {map_filename}");
@@ -39,8 +41,9 @@ pub fn run(city: &str) -> MainResult {
         info!("loading style: {style_filename}");
         let style = parse_style(assets.open(&style_filename)?)?;
         let atlas = TileAtlas::new(&style)?;
+        let animations = TileAnimations::new(&style, &atlas)?;
         let pieces = city_mesh::build(&map, &atlas)?;
-        (map, atlas, pieces)
+        (map, atlas, animations, pieces)
     };
 
     miniquad::start(viewer_config("Viewer"), move || {
@@ -49,6 +52,8 @@ pub fn run(city: &str) -> MainResult {
         Box::new(Viewer {
             graphics,
             city,
+            animations,
+            started: date::now(),
             map,
             camera: Camera::new(INITIAL_POSITION),
             last_moved: None,
@@ -61,6 +66,8 @@ pub fn run(city: &str) -> MainResult {
 struct Viewer {
     graphics: Box<dyn RenderingBackend>,
     city: City,
+    animations: TileAnimations,
+    started: f64,
     map: Map,
     camera: Camera,
     /// When the camera last moved by itself, unless it has come to rest.
@@ -84,8 +91,17 @@ impl EventHandler for Viewer {
             .clamp(0.0, LONGEST_FRAME_TIME);
         let moved = self.camera.advance(elapsed as f32, &self.map);
         self.last_moved = moved.then_some(now);
-        if moved {
-            // The event loop blocks, so keep it running while moving.
+        let Self {
+            graphics,
+            city,
+            animations,
+            ..
+        } = self;
+        animations.update(now - self.started, |position, pixels| {
+            city.replace_tile(graphics.as_mut(), position, pixels);
+        });
+        if moved || !self.animations.is_empty() {
+            // The event loop blocks, so keep it running while things move.
             window::schedule_update();
         }
     }
