@@ -62,11 +62,13 @@ fn parse_fxt_impl<T: Decoder + Iterator<Item = char>>(decoder: T) -> HashMap<Str
                 }
             }
             FXTToken::End => {
-                if let Some(FXTToken::Key(key)) = cur_key.take() {
-                    warn!(
+                // The game's files all end with an empty key.
+                match cur_key {
+                    Some(FXTToken::Key(key)) if !key.is_empty() => warn!(
                         "Got key without value at the end: {key}, position {pos}",
                         pos = parser.get_position()
-                    );
+                    ),
+                    _ => {}
                 }
                 return ret;
             }
