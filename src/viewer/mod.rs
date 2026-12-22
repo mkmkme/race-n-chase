@@ -39,6 +39,7 @@ use crate::{
     assets::Assets,
     color::Color,
     geometry::Size,
+    line::Lines,
     messages::Messages,
     window::{viewer_config, viewport, ResizeRedraw},
 };
@@ -83,6 +84,7 @@ pub fn run(city: &str) -> MainResult {
     miniquad::start(viewer_config("Viewer"), move || {
         let mut graphics = window::new_rendering_backend();
         let now = date::now();
+        let lines = Lines::new(graphics.as_mut());
         let hud = Hud::new(graphics.as_mut(), font, messages, now);
         let city = City::new(graphics.as_mut(), &atlas, &pieces);
         let objects = Objects::new(graphics.as_mut(), &placed_objects);
@@ -106,6 +108,7 @@ pub fn run(city: &str) -> MainResult {
             texture_borders: Overlay::hidden(sprite_borders, Color::TEXTURE_BORDER),
             animations,
             started: now,
+            lines,
             hud,
             map,
             camera: Camera::new(INITIAL_POSITION),
@@ -129,6 +132,7 @@ struct Viewer {
     texture_borders: Overlay,
     animations: TileAnimations,
     started: f64,
+    lines: Lines,
     hud: Hud,
     map: Map,
     camera: Camera,
@@ -183,6 +187,7 @@ impl Viewer {
         }
         self.hud.draw(
             graphics,
+            &self.lines,
             viewport,
             &self.map,
             self.camera.position,
@@ -225,6 +230,7 @@ impl EventHandler for Viewer {
         if self.shows_map {
             self.city
                 .draw(graphics, city_map::view_projection(viewport, backend));
+            city_map::draw_markers(graphics, &self.lines, viewport, &self.map.locations);
         } else {
             self.draw_view(viewport, backend);
         }
@@ -320,5 +326,6 @@ impl Drop for Viewer {
         self.arrow_painter.delete(self.graphics.as_mut());
         self.outline_painter.delete(self.graphics.as_mut());
         self.hud.delete(self.graphics.as_mut());
+        self.lines.delete(self.graphics.as_mut());
     }
 }

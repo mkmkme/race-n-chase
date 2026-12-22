@@ -8,6 +8,7 @@ pub struct Color {
 }
 
 impl Color {
+    pub const BLACK: Self = Self::gray(0.0);
     pub const WHITE: Self = Self::gray(1.0);
     /// OpenGTA's colour for the edges of a sprite.
     pub const TEXTURE_BORDER: Self = Self::from_rgb8(202, 31, 123);

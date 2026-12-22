@@ -24,7 +24,6 @@ const FRAME_RATE_INTERVAL: f64 = 2.0;
 /// The text in front of the city.
 pub struct Hud {
     quad: TexturedQuad,
-    lines: Lines,
     messages: Messages,
     district: String,
     district_label: FontRenderer,
@@ -43,7 +42,6 @@ impl Hud {
     ) -> Self {
         Self {
             quad: TexturedQuad::new(graphics),
-            lines: Lines::new(graphics),
             messages,
             district: String::new(),
             district_label: FontRenderer::new(graphics, font.clone(), ""),
@@ -72,6 +70,7 @@ impl Hud {
     pub fn draw(
         &mut self,
         graphics: &mut dyn RenderingBackend,
+        lines: &Lines,
         viewport: Size,
         map: &Map,
         position: Vec3,
@@ -95,14 +94,13 @@ impl Hud {
                 label.draw(graphics, &self.quad, viewport, position);
             }
         }
-        self.help.draw(graphics, &self.quad, &self.lines, viewport);
+        self.help.draw(graphics, &self.quad, lines, viewport);
     }
 
     pub fn delete(&self, graphics: &mut dyn RenderingBackend) {
         self.help.delete(graphics);
         self.frame_rate_label.delete(graphics);
         self.district_label.delete(graphics);
-        self.lines.delete(graphics);
         self.quad.delete(graphics);
     }
 }
