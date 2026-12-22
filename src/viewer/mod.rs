@@ -15,6 +15,7 @@ mod city;
 mod city_assets;
 mod city_map;
 mod city_mesh;
+mod crowd;
 mod hud;
 mod keys;
 mod objects;
@@ -38,6 +39,7 @@ use self::{
     camera::{Camera, Flight, View},
     city::City,
     city_assets::CityAssets,
+    crowd::Crowd,
     hud::Hud,
     objects::{Objects, WHOLE_ATLAS},
     overlay::{Overlay, OverlayPainter, ARROWS, FILLS, OUTLINES},
@@ -120,6 +122,7 @@ pub fn run(city: &str) -> MainResult {
             score_painter,
             view_before_pedestrian: View::TopDown,
             bystanders: Vec::new(),
+            crowd: Crowd::default(),
             bullet_painter,
             bullet_shape,
             bullets: Vec::new(),
@@ -167,6 +170,7 @@ struct Viewer {
     view_before_pedestrian: View,
     /// Pedestrians who only stand around, or lie dead while the camera sees them.
     bystanders: Vec<Pedestrian>,
+    crowd: Crowd,
     bullet_painter: OverlayPainter,
     bullet_shape: Overlay,
     bullets: Vec<Bullet>,
@@ -261,10 +265,31 @@ impl Viewer {
         }
         if let Some(viewport) = viewport() {
             self.bystanders.retain(|bystander| {
-                bystander.is_alive() || self.camera.sees(bystander.position, BODY_RADIUS, viewport)
+                Crowd::reaches(bystander.position, self.camera.position)
+                    && (bystander.is_alive()
+                        || self.camera.sees(bystander.position, BODY_RADIUS, viewport))
             });
         }
+        moved |= self.grow_crowd(seconds);
         moved || !self.bullets.is_empty()
+    }
+
+    /// Let somebody else come after a while if there are a few already. Returns
+    /// whether that goes on.
+    fn grow_crowd(&mut self, seconds: f32) -> bool {
+        let size = self.bystanders.len() + usize::from(self.pedestrian.is_some());
+        if !Crowd::grows(size) {
+            return false;
+        }
+        let place = self
+            .crowd
+            .advance(seconds, &self.map, self.camera.position, &self.bystanders);
+        if let Some(place) = place {
+            let mut bystander = self.pedestrian_below(place);
+            bystander.rotation = (random_below(360) as f32).to_radians();
+            self.bystanders.push(bystander);
+        }
+        true
     }
 
     fn move_camera(&mut self, key: KeyCode, repeat: bool) {

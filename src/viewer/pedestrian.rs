@@ -163,7 +163,7 @@ pub struct Pedestrian {
     /// In blocks: x goes east, y up and z south.
     pub position: Vec3,
     /// Counterclockwise from south, as seen from above, in radians.
-    rotation: f32,
+    pub rotation: f32,
     walk: Option<Walk>,
     turn: Option<Turn>,
     /// Whether they run when they go forwards. Nobody runs backwards.
