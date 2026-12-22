@@ -16,7 +16,7 @@ const TEXT_POSITION: Point = Point::new(5.0, 50.0);
 pub fn run() -> MainResult {
     let font = {
         let mut parser = FontParser::from_reader(Assets::new()?.open("F_MTEXT.FON")?);
-        Font::new(&mut parser)
+        Font::new(&mut parser)?
     };
 
     miniquad::start(viewer_config("Display Font"), move || {

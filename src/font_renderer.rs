@@ -46,7 +46,8 @@ impl FontRenderer {
     }
 
     /// Add a line of text to what is already there, starting at `position`
-    /// relative to where all of it is drawn. Returns where the line ends.
+    /// relative to where all of it is drawn, and leaving out characters that
+    /// the font lacks. Returns where the line ends.
     pub fn add_text(
         &mut self,
         graphics: &mut dyn RenderingBackend,
@@ -56,15 +57,18 @@ impl FontRenderer {
         let mut x = position.x;
         let font = &self.font;
         let height = font.character_height();
-        for character in text.bytes() {
-            let glyph = mtext_glyph_index(character);
-            if character != b' ' {
-                let width = font.character_width(glyph);
+        for byte in text.bytes() {
+            let glyph = mtext_glyph_index(byte);
+            let Some(character) = font.character(glyph) else {
+                continue;
+            };
+            if byte != b' ' && !character.data.is_empty() {
+                let width = character.width;
                 let texture = *self.textures.entry(glyph).or_insert_with(|| {
                     graphics.new_texture_from_rgba8(
                         width.into(),
                         height.into(),
-                        &font.character_bitmap(glyph),
+                        &font.bitmap(character),
                     )
                 });
                 self.glyphs.push(Glyph {
@@ -73,7 +77,7 @@ impl FontRenderer {
                     width: f32::from(width),
                 });
             }
-            x += font.character_advance(glyph);
+            x += character.advance();
         }
         x
     }
