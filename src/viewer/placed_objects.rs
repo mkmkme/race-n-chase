@@ -10,6 +10,7 @@ use super::{
     parked_car::ParkedCar,
     quad_mesh::{flat_quad, Quad, PIXELS_PER_BLOCK},
     sprite_atlas::SpriteAtlas,
+    sprite_painter::SpriteSet,
 };
 use crate::{
     geometry::{Rect, Size},
@@ -31,10 +32,13 @@ const PLAIN_CAR: u8 = 128;
 
 /// The objects and parked cars of a city.
 pub struct PlacedObjects {
+    /// The sprites of the objects, without the cars.
     pub atlas: SpriteAtlas,
-    /// From the topmost of those at the same height: objects cover cars.
+    /// Where those are, from the topmost of those at the same height.
     pub sprites: Vec<Quad>,
-    /// The edges of the sprites.
+    /// One for each car.
+    pub car_sprites: SpriteSet,
+    /// The edges of the sprites, including the cars.
     pub sprite_borders: Vec<Quad>,
     /// The bottoms and tops of the boxes that objects take up, whether they are
     /// visible or not.
@@ -54,29 +58,36 @@ impl PlacedObjects {
             .filter_map(|car| PlacedObject::car(car, style))
             .collect();
         let parked_cars = cars.iter().map(PlacedObject::parked_car).collect();
-        let placed: Vec<_> = objects
+        let objects: Vec<_> = objects
             .into_iter()
             .filter_map(|object| PlacedObject::object(object, style))
-            .chain(cars)
             .collect();
 
-        let atlas = SpriteAtlas::new(style, placed.iter().filter_map(|object| object.sprite))?;
-        let (sprites, sprite_borders) = placed
+        let atlas = SpriteAtlas::new(style, objects.iter().filter_map(|object| object.sprite))?;
+        let (sprites, mut sprite_borders): (Vec<_>, Vec<_>) = objects
             .iter()
             .filter_map(|object| {
                 let sprite = atlas.get(object.sprite?)?;
                 Some((
                     object.quad(sprite.size, 0.0, sprite.area),
-                    object.quad(sprite.size, OUTLINE_ELEVATION, WHOLE_AREA),
+                    object.border(sprite.size),
                 ))
             })
             .unzip();
-        let bounding_boxes = placed.iter().flat_map(PlacedObject::bounding_box).collect();
+        let car_sprites = SpriteSet::new(style, cars.iter().filter_map(|car| car.sprite))?;
+        let car_borders = cars.iter().zip(car_sprites.sprites());
+        sprite_borders.extend(car_borders.map(|(car, sprite)| car.border(sprite.size)));
+        let bounding_boxes = objects
+            .iter()
+            .chain(&cars)
+            .flat_map(PlacedObject::bounding_box)
+            .collect();
         Ok(Self {
             atlas,
             sprites,
             sprite_borders,
             bounding_boxes,
+            car_sprites,
             parked_cars,
         })
     }
@@ -166,6 +177,11 @@ impl PlacedObject {
     fn quad(&self, size: Size, elevation: f32, uv: Rect) -> Quad {
         let center = self.position + Vec3::Y * elevation;
         flat_quad(center, self.rotation, size, uv)
+    }
+
+    /// The edges of the object's sprite, whose `size` is in pixels.
+    fn border(&self, size: Size) -> Quad {
+        self.quad(size, OUTLINE_ELEVATION, WHOLE_AREA)
     }
 
     /// The object as something in the way of pedestrians.

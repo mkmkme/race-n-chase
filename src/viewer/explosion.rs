@@ -42,7 +42,7 @@ impl Explosion {
 
 /// The sprites of [`ExplosionPainter`].
 pub fn load_sprites(style: &Style) -> Result<SpriteSet, StyleError> {
-    SpriteSet::new(style, SpriteType::Ex, 0..FRAMES * QUARTERS.len() as u16)
+    SpriteSet::numbered(style, SpriteType::Ex, 0..FRAMES * QUARTERS.len() as u16)
 }
 
 pub struct ExplosionPainter(SpritePainter);

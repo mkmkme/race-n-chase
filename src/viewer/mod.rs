@@ -46,7 +46,7 @@ use self::{
     hud::Hud,
     objects::{Objects, WHOLE_ATLAS},
     overlay::{Overlay, OverlayPainter, ARROWS, FILLS, OUTLINES},
-    parked_car::ParkedCar,
+    parked_car::{CarPainter, ParkedCar},
     pedestrian::Pedestrian,
     pedestrian_painter::PedestrianPainter,
     placed_objects::PlacedObjects,
@@ -101,6 +101,7 @@ pub fn run(city: &str) -> MainResult {
             &assets.placed_objects.atlas,
             &assets.placed_objects.sprites,
         );
+        let car_painter = CarPainter::new(graphics.as_mut(), assets.placed_objects.car_sprites);
         let pedestrian_painter =
             PedestrianPainter::new(graphics.as_mut(), assets.pedestrian_sprites);
         let blood_painter = BloodPainter::new(graphics.as_mut(), assets.blood_sprites);
@@ -121,6 +122,7 @@ pub fn run(city: &str) -> MainResult {
             city_name,
             city,
             objects,
+            car_painter,
             pedestrian_painter,
             blood_painter,
             pedestrian: None,
@@ -167,6 +169,7 @@ struct Viewer {
     city_name: String,
     city: City,
     objects: Objects,
+    car_painter: CarPainter,
     pedestrian_painter: PedestrianPainter,
     blood_painter: BloodPainter,
     /// The camera looks down on them, if there is one.
@@ -360,6 +363,9 @@ impl Viewer {
         let view_projection = self.camera.view_projection(viewport, backend);
         self.city.draw(graphics, view_projection);
         self.objects.draw(graphics, view_projection, WHOLE_ATLAS);
+        // After the objects, which cover cars at the same height.
+        self.car_painter
+            .draw(graphics, view_projection, &self.parked_cars);
         // The first one covers others who stand in the same place.
         for pedestrian in self.pedestrian.iter().chain(&self.bystanders) {
             self.pedestrian_painter
@@ -543,6 +549,7 @@ impl Drop for Viewer {
     fn drop(&mut self) {
         self.city.delete(self.graphics.as_mut());
         self.objects.delete(self.graphics.as_mut());
+        self.car_painter.delete(self.graphics.as_mut());
         self.pedestrian_painter.delete(self.graphics.as_mut());
         self.explosion_painter.delete(self.graphics.as_mut());
         self.blood_painter.delete(self.graphics.as_mut());

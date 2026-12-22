@@ -16,8 +16,17 @@ pub struct SpriteSet {
 }
 
 impl SpriteSet {
-    /// `numbers` are those of the sprites among the ones of their type.
     pub fn new(
+        style: &Style,
+        ids: impl Iterator<Item = SpriteIdentifier> + Clone,
+    ) -> Result<Self, StyleError> {
+        let atlas = SpriteAtlas::new(style, ids.clone())?;
+        let sprites = ids.filter_map(|id| atlas.get(id)).collect();
+        Ok(Self { atlas, sprites })
+    }
+
+    /// `numbers` are those of the sprites among the ones of their type.
+    pub fn numbered(
         style: &Style,
         sprite_type: SpriteType,
         numbers: impl Iterator<Item = u16> + Clone,
@@ -25,9 +34,11 @@ impl SpriteSet {
         let ids = numbers.map(|number| {
             SpriteIdentifier::base(style.sprite_numbers.reindex(number, sprite_type))
         });
-        let atlas = SpriteAtlas::new(style, ids.clone())?;
-        let sprites = ids.filter_map(|id| atlas.get(id)).collect();
-        Ok(Self { atlas, sprites })
+        Self::new(style, ids)
+    }
+
+    pub fn sprites(&self) -> &[AtlasSprite] {
+        &self.sprites
     }
 }
 

@@ -38,7 +38,7 @@ const STAIN_DEPTH: f32 = 0.04;
 /// The sprites of [`BloodPainter`]: the spark first, then the drops, then the stain.
 pub fn load_sprites(style: &Style) -> Result<SpriteSet, StyleError> {
     let numbers = SPARK.into_iter().chain([DROPS, STAIN]);
-    SpriteSet::new(style, SpriteType::Object, numbers)
+    SpriteSet::numbered(style, SpriteType::Object, numbers)
 }
 
 /// Draws the blood of pedestrians who were shot.

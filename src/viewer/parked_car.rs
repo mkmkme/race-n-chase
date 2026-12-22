@@ -1,6 +1,10 @@
-use glam::{Quat, Vec3, Vec3Swizzles};
+use glam::{Mat4, Quat, Vec3, Vec3Swizzles};
+use miniquad::RenderingBackend;
 
-use super::pedestrian;
+use super::{
+    pedestrian,
+    sprite_painter::{SpritePainter, SpriteSet},
+};
 
 /// How far inside a box somebody can be and still count as next to it, in
 /// blocks. Turning positions to and fro is not exact.
@@ -58,5 +62,35 @@ impl ParkedCar {
     /// A position as seen from the middle of the car, before it is turned.
     fn to_local(&self, position: Vec3) -> Vec3 {
         self.rotation.inverse() * (position - self.position)
+    }
+}
+
+pub struct CarPainter(SpritePainter);
+
+impl CarPainter {
+    /// `sprites` has one for each car.
+    pub fn new(graphics: &mut dyn RenderingBackend, sprites: SpriteSet) -> Self {
+        Self(SpritePainter::new(graphics, sprites))
+    }
+
+    pub fn draw(
+        &self,
+        graphics: &mut dyn RenderingBackend,
+        view_projection: Mat4,
+        cars: &[ParkedCar],
+    ) {
+        for (sprite, car) in cars.iter().enumerate() {
+            self.0.draw(
+                graphics,
+                view_projection,
+                sprite,
+                car.position,
+                car.rotation,
+            );
+        }
+    }
+
+    pub fn delete(&self, graphics: &mut dyn RenderingBackend) {
+        self.0.delete(graphics);
     }
 }
