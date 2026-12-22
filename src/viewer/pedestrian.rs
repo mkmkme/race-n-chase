@@ -4,19 +4,15 @@ use glam::{Mat4, Quat, Vec3};
 use miniquad::KeyCode;
 use race_n_chase::{
     map::Map,
-    style::{SpriteType, Style, StyleError},
+    style::{Palette, SpriteType, Style, StyleError},
 };
 
 use super::{
     obstacles,
     parked_car::ParkedCar,
-    quad_mesh::{flat_quad, Quad},
     sprite_atlas::{AtlasSprite, SpriteAtlas},
 };
-use crate::{
-    geometry::{Rect, Size},
-    sprite_cache::SpriteIdentifier,
-};
+use crate::{geometry::Size, sprite_cache::SpriteIdentifier};
 
 /// The pedestrian sprite of someone who stands still.
 const STANDING: u16 = 98;
@@ -181,8 +177,8 @@ impl Pedestrian {
         }
     }
 
-    /// Turns [`PedestrianSprites::pixel`] into a sprite of `size` pixels where the
-    /// pedestrian is.
+    /// Turns a quad of one pixel around the origin into a sprite of `size` pixels
+    /// where the pedestrian is.
     pub fn transform(&self, size: Size) -> Mat4 {
         Mat4::from_scale_rotation_translation(
             Vec3::new(size.width, 1.0, size.height),
@@ -191,7 +187,7 @@ impl Pedestrian {
         )
     }
 
-    /// Which sprite of an outfit shows what they do.
+    /// Which of the [`PedestrianSprites`] shows what they do.
     pub fn sprite(&self) -> usize {
         if self.walk.is_none() {
             return 0;
@@ -221,46 +217,33 @@ fn standing_height(position: Vec3, map: &Map) -> f32 {
 
 /// How pedestrians look.
 pub struct PedestrianSprites {
+    /// The colour indices of the sprites.
     pub atlas: SpriteAtlas,
-    /// The sprites of each outfit: standing first, then walking, then running.
-    pub outfits: Vec<Vec<AtlasSprite>>,
+    /// Standing first, then walking, then running.
+    pub sprites: Vec<AtlasSprite>,
+    /// The colours of the sprites in each outfit.
+    pub outfits: Vec<Palette>,
 }
 
 impl PedestrianSprites {
     pub fn new(style: &Style) -> Result<Self, StyleError> {
-        let base_ids: Vec<_> = iter::once(STANDING)
+        let index = |number| style.sprite_numbers.reindex(number, SpriteType::Ped);
+        let ids: Vec<_> = iter::once(STANDING)
             .chain(WALKING)
             .chain(RUNNING)
-            .map(|number| {
-                SpriteIdentifier::base(style.sprite_numbers.reindex(number, SpriteType::Ped))
-            })
+            .map(|number| SpriteIdentifier::base(index(number)))
             .collect();
-        let dressed = |remap| {
-            base_ids.iter().map(move |&id| SpriteIdentifier {
-                remap: Some(remap),
-                ..id
-            })
-        };
-        let atlas = SpriteAtlas::new(style, style.clothes.iter().copied().flat_map(dressed))?;
+        let atlas = SpriteAtlas::of_indices(style, ids.iter().copied())?;
+        let sprites = ids.iter().filter_map(|&id| atlas.get(id)).collect();
         let outfits = style
             .clothes
             .iter()
-            .map(|&remap| dressed(remap).filter_map(|id| atlas.get(id)).collect())
-            .collect();
-        Ok(Self { atlas, outfits })
-    }
-
-    /// A quad of one pixel around the origin, to draw any of the sprites with.
-    pub fn pixel() -> Quad {
-        let size = Size {
-            width: 1.0,
-            height: 1.0,
-        };
-        flat_quad(
-            Vec3::ZERO,
-            Quat::IDENTITY,
-            size,
-            Rect::new(0.0, 0.0, 1.0, 1.0),
-        )
+            .map(|&remap| style.sprite_palette(usize::from(index(STANDING)), Some(remap)))
+            .collect::<Result<_, _>>()?;
+        Ok(Self {
+            atlas,
+            sprites,
+            outfits,
+        })
     }
 }

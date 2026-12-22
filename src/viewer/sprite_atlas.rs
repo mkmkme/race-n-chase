@@ -1,6 +1,9 @@
-use std::collections::{hash_map::Entry, HashMap};
+use std::{
+    array,
+    collections::{hash_map::Entry, HashMap},
+};
 
-use race_n_chase::style::{SpriteBitmap, Style, StyleError};
+use race_n_chase::style::{Palette, SpriteBitmap, Style, StyleError};
 
 use crate::{
     geometry::{Rect, Size},
@@ -36,11 +39,35 @@ impl SpriteAtlas {
         style: &Style,
         ids: impl IntoIterator<Item = SpriteIdentifier>,
     ) -> Result<Self, StyleError> {
+        Self::pack(ids, |id| {
+            style.sprite_bitmap(usize::from(id.index), id.remap, id.deltas)
+        })
+    }
+
+    /// The colour indices of sprites instead of their colours: each pixel has its
+    /// index as red, green and blue. Their remaps make no difference.
+    pub fn of_indices(
+        style: &Style,
+        ids: impl IntoIterator<Item = SpriteIdentifier>,
+    ) -> Result<Self, StyleError> {
+        let indices: Palette = array::from_fn(|index| {
+            let alpha = if index == 0 { 0 } else { 255 };
+            let index = index as u8;
+            [index, index, index, alpha]
+        });
+        Self::pack(ids, |id| {
+            style.sprite_bitmap_in(usize::from(id.index), &indices, id.deltas)
+        })
+    }
+
+    fn pack(
+        ids: impl IntoIterator<Item = SpriteIdentifier>,
+        decode: impl Fn(SpriteIdentifier) -> Result<SpriteBitmap, StyleError>,
+    ) -> Result<Self, StyleError> {
         let mut bitmaps = HashMap::new();
         for id in ids {
             if let Entry::Vacant(entry) = bitmaps.entry(id) {
-                let bitmap = style.sprite_bitmap(usize::from(id.index), id.remap, id.deltas)?;
-                entry.insert(bitmap);
+                entry.insert(decode(id)?);
             }
         }
         // Rows waste little space when their sprites are about as high.

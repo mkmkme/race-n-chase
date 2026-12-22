@@ -20,6 +20,7 @@ mod obstacles;
 mod overlay;
 mod parked_car;
 mod pedestrian;
+mod pedestrian_painter;
 mod placed_objects;
 mod quad_mesh;
 mod road_arrows;
@@ -36,9 +37,9 @@ use self::{
     objects::{Objects, WHOLE_ATLAS},
     overlay::{Overlay, OverlayPainter, ARROWS, OUTLINES},
     parked_car::ParkedCar,
-    pedestrian::{Pedestrian, PedestrianSprites},
+    pedestrian::Pedestrian,
+    pedestrian_painter::PedestrianPainter,
     placed_objects::PlacedObjects,
-    sprite_atlas::AtlasSprite,
     tile_animations::TileAnimations,
 };
 use crate::{
@@ -74,11 +75,8 @@ pub fn run(city: &str) -> MainResult {
             &assets.placed_objects.atlas,
             &assets.placed_objects.sprites,
         );
-        let pedestrian_painter = Objects::new(
-            graphics.as_mut(),
-            &assets.pedestrian_sprites.atlas,
-            &[PedestrianSprites::pixel()],
-        );
+        let pedestrian_painter =
+            PedestrianPainter::new(graphics.as_mut(), assets.pedestrian_sprites);
         let outline_painter = OverlayPainter::new(graphics.as_mut(), &OUTLINES);
         let arrow_painter = OverlayPainter::new(graphics.as_mut(), &ARROWS);
         let road_arrows = Overlay::hidden(road_arrows::build(&assets.map), Color::WHITE);
@@ -94,7 +92,6 @@ pub fn run(city: &str) -> MainResult {
             city,
             objects,
             pedestrian_painter,
-            outfits: assets.pedestrian_sprites.outfits,
             pedestrian: None,
             view_before_pedestrian: View::TopDown,
             outline_painter,
@@ -130,9 +127,7 @@ struct Viewer {
     city_name: String,
     city: City,
     objects: Objects,
-    pedestrian_painter: Objects,
-    /// The sprites of each, from which [`Pedestrian::sprite`] chooses.
-    outfits: Vec<Vec<AtlasSprite>>,
+    pedestrian_painter: PedestrianPainter,
     /// The camera looks down on them, if there is one.
     pedestrian: Option<Pedestrian>,
     /// What to return to when the pedestrian is removed.
@@ -179,7 +174,7 @@ impl Viewer {
 
     /// Put a pedestrian in random clothes on the ground below the camera.
     fn place_pedestrian(&mut self) {
-        let outfit = random_below(self.outfits.len());
+        let outfit = random_below(self.pedestrian_painter.outfit_count());
         let pedestrian = Pedestrian::below(self.camera.position, &self.map, outfit);
         self.camera.position = pedestrian.position + Vec3::Y * HEIGHT_ABOVE_PEDESTRIAN;
         self.set_view(View::TopDown);
@@ -243,17 +238,8 @@ impl Viewer {
         self.city.draw(graphics, view_projection);
         self.objects.draw(graphics, view_projection, WHOLE_ATLAS);
         if let Some(pedestrian) = &self.pedestrian {
-            let sprite = self
-                .outfits
-                .get(pedestrian.outfit)
-                .and_then(|sprites| sprites.get(pedestrian.sprite()));
-            if let Some(sprite) = sprite {
-                self.pedestrian_painter.draw(
-                    graphics,
-                    view_projection * pedestrian.transform(sprite.size),
-                    sprite.area,
-                );
-            }
+            self.pedestrian_painter
+                .draw(graphics, view_projection, pedestrian);
         }
         self.arrow_painter
             .draw(graphics, view_projection, &self.road_arrows);

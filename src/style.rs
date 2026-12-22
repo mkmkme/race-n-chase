@@ -327,6 +327,11 @@ pub struct CarPhysics {
     pub hand_brake_slide: f64,
 }
 
+/// How many colours a sprite can have.
+pub const COLORS_PER_PALETTE: usize = 256;
+/// The RGBA colour of each colour index.
+pub type Palette = [[u8; 4]; COLORS_PER_PALETTE];
+
 pub struct SpriteBitmap {
     pub width: u8,
     pub height: u8,
@@ -399,6 +404,30 @@ impl Style {
         remap: Option<u16>,
         deltas: DeltaSet,
     ) -> Result<SpriteBitmap, StyleError> {
+        let palette = self.sprite_palette(id, remap)?;
+        self.sprite_bitmap_in(id, &palette, deltas)
+    }
+
+    /// The colours of a sprite, or of `remap` if there is one.
+    pub fn sprite_palette(&self, id: usize, remap: Option<u16>) -> Result<Palette, StyleError> {
+        let info = self
+            .sprite_info
+            .get(id)
+            .ok_or(StyleError::InvalidSpriteIndex(id))?;
+        let colors = self
+            .colors
+            .sprite_colors(info.clut, remap)
+            .ok_or(StyleError::InvalidSpritePalette(id))?;
+        Ok(array::from_fn(|index| rgba(&colors, index as u8)))
+    }
+
+    /// Decode a sprite like [`Self::sprite_bitmap`], but in other colours.
+    pub fn sprite_bitmap_in(
+        &self,
+        id: usize,
+        palette: &Palette,
+        deltas: DeltaSet,
+    ) -> Result<SpriteBitmap, StyleError> {
         let info = self
             .sprite_info
             .get(id)
@@ -429,13 +458,9 @@ impl Style {
             }
         }
 
-        let colors = self
-            .colors
-            .sprite_colors(info.clut, remap)
-            .ok_or(StyleError::InvalidSpritePalette(id))?;
         let mut pixels = Vec::with_capacity(width * height * 4);
         for index in indices {
-            pixels.extend_from_slice(&rgba(&colors, index));
+            pixels.extend_from_slice(&palette[usize::from(index)]);
         }
 
         Ok(SpriteBitmap {
