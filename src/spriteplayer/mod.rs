@@ -1,18 +1,18 @@
-use std::{io, ops::RangeInclusive};
+use std::ops::RangeInclusive;
 
 use main_error::MainResult;
 use miniquad::{date, window, EventHandler, KeyCode, KeyMods, PassAction, RenderingBackend};
-use race_n_chase::{
-    font::{Font, FontParser},
-    style::{parse_style, CarInfo, SpriteType, Style},
-};
+use race_n_chase::style::{CarInfo, SpriteType, Style};
 
 mod keys;
+mod sprite_assets;
 
 pub use self::keys::keys_help;
-use self::keys::{CAR_KEYS, COMMON_KEYS, SPRITE_KEYS};
+use self::{
+    keys::{CAR_KEYS, COMMON_KEYS, SPRITE_KEYS},
+    sprite_assets::SpriteAssets,
+};
 use crate::{
-    assets::Assets,
     car_sprite::CarSprite,
     color::Color,
     font_renderer::FontRenderer,
@@ -48,23 +48,13 @@ const DOOR_MARKER_COLOR: Color = Color::WHITE;
 const CAR_EXTENT_UNITS: f32 = 128.0;
 
 pub fn run(style_filename: &str) -> MainResult {
-    let (style, first_sprite, bitmap, font, messages) = {
-        let mut assets = Assets::new()?;
-        info!("loading style from {style_filename}");
-        let style = parse_style(assets.open(style_filename)?)?;
-        if style.sprite_numbers.count_by_type(SpriteType::Ped) == 0 {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!("{style_filename} contains no pedestrian sprites"),
-            )
-            .into());
-        }
-        let messages = Messages::load(&mut assets)?;
-        let font = Font::new(&mut FontParser::from_reader(assets.open("F_MTEXT.FON")?))?;
-        let sprite = SpriteIdentifier::base(style.sprite_numbers.reindex(0, SpriteType::Ped));
-        let bitmap = SpriteCache::load_bitmap(&style, sprite)?;
-        (style, sprite, bitmap, font, messages)
-    };
+    let SpriteAssets {
+        style,
+        font,
+        messages,
+    } = SpriteAssets::load(style_filename)?;
+    let first_sprite = SpriteIdentifier::base(style.sprite_numbers.reindex(0, SpriteType::Ped));
+    let bitmap = SpriteCache::load_bitmap(&style, first_sprite)?;
 
     miniquad::start(viewer_config("Spriteplayer"), move || {
         let mut graphics = window::new_rendering_backend();
