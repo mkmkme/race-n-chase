@@ -374,7 +374,7 @@ impl EventHandler for SpritePlayer {
         window::schedule_update();
     }
 
-    fn key_down_event(&mut self, key: KeyCode, _modifiers: KeyMods, _repeat: bool) {
+    fn key_down_event(&mut self, key: KeyCode, modifiers: KeyMods, _repeat: bool) {
         let numbers = &self.style.sprite_numbers;
         let count = numbers.count_by_type(self.sprite_type);
         let current = self.sprite_type as usize;
@@ -414,12 +414,17 @@ impl EventHandler for SpritePlayer {
                 return;
             }
             KeyCode::Comma | KeyCode::Period if self.car_mode => {
-                let model = if key == KeyCode::Comma {
-                    self.car_model.checked_sub(1)
+                let mut models: Box<dyn Iterator<Item = u8>> = if key == KeyCode::Comma {
+                    Box::new((0..self.car_model).rev())
                 } else {
-                    self.car_model
-                        .checked_add(1)
-                        .filter(|&model| model <= LAST_CAR_MODEL)
+                    Box::new(self.car_model + 1..=LAST_CAR_MODEL)
+                };
+                // Not in OpenGTA: with Shift, skip to the next model that
+                // exists, staying put if there is none.
+                let model = if modifiers.shift {
+                    models.find(|&model| self.style.find_car_by_model(model).is_some())
+                } else {
+                    models.next()
                 };
                 if let Some(model) = model {
                     if let Err(error) = self.select_car(model) {
