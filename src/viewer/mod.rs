@@ -4,14 +4,11 @@ use miniquad::{
     date, window, Backend, EventHandler, KeyCode, KeyMods, MouseButton, PassAction,
     RenderingBackend,
 };
-use race_n_chase::{
-    font::{Font, FontParser},
-    map::{parse_map, Map},
-    style::parse_style,
-};
+use race_n_chase::map::Map;
 
 mod camera;
 mod city;
+mod city_assets;
 mod city_map;
 mod city_mesh;
 mod hud;
@@ -30,20 +27,18 @@ pub use self::keys::keys_help;
 use self::{
     camera::{Camera, Flight, View},
     city::City,
+    city_assets::CityAssets,
     hud::Hud,
     objects::Objects,
     overlay::{Overlay, OverlayPainter, ARROWS, OUTLINES},
-    pedestrian::{Pedestrian, PedestrianSprites},
+    pedestrian::Pedestrian,
     placed_objects::PlacedObjects,
     tile_animations::TileAnimations,
-    tile_atlas::TileAtlas,
 };
 use crate::{
-    assets::Assets,
     color::Color,
     geometry::Size,
     line::Lines,
-    messages::Messages,
     window::{mouse_position, viewer_config, viewport, ResizeRedraw},
 };
 
@@ -60,58 +55,32 @@ const FIRST_FRAME_TIME: f64 = 1.0 / 60.0;
 const LONGEST_FRAME_TIME: f64 = 0.1;
 
 pub fn run(city: &str) -> MainResult {
-    let (map, atlas, animations, pieces, placed_objects, pedestrian_sprites, font, messages) = {
-        let mut assets = Assets::new()?;
-        let map_filename = format!("{city}.CMP");
-        info!("loading map: {map_filename}");
-        let map = parse_map(assets.open(&map_filename)?)?;
-        let style_filename = format!("STYLE{:03}.G24", map.style_number);
-        info!("loading style: {style_filename}");
-        let style = parse_style(assets.open(&style_filename)?)?;
-        let atlas = TileAtlas::new(&style)?;
-        let animations = TileAnimations::new(&style, &atlas)?;
-        let pieces = city_mesh::build(&map, &atlas)?;
-        let placed_objects = PlacedObjects::new(&map, &style)?;
-        let pedestrian_sprites = PedestrianSprites::new(&style)?;
-        let messages = Messages::load(&mut assets)?;
-        let font = Font::new(&mut FontParser::from_reader(assets.open("F_MTEXT.FON")?))?;
-        (
-            map,
-            atlas,
-            animations,
-            pieces,
-            placed_objects,
-            pedestrian_sprites,
-            font,
-            messages,
-        )
-    };
-
+    let assets = CityAssets::load(city)?;
     let city_name = city.to_owned();
     miniquad::start(viewer_config("Viewer"), move || {
         let mut graphics = window::new_rendering_backend();
         let now = date::now();
         let lines = Lines::new(graphics.as_mut());
-        let hud = Hud::new(graphics.as_mut(), font, messages, now);
-        let city = City::new(graphics.as_mut(), &atlas, &pieces);
+        let hud = Hud::new(graphics.as_mut(), assets.font, assets.messages, now);
+        let city = City::new(graphics.as_mut(), &assets.atlas, &assets.pieces);
         let objects = Objects::new(
             graphics.as_mut(),
-            &placed_objects.atlas,
-            &placed_objects.sprites,
+            &assets.placed_objects.atlas,
+            &assets.placed_objects.sprites,
         );
         let pedestrian_sprites = Objects::new(
             graphics.as_mut(),
-            &pedestrian_sprites.atlas,
-            &pedestrian_sprites.sprites,
+            &assets.pedestrian_sprites.atlas,
+            &assets.pedestrian_sprites.sprites,
         );
         let outline_painter = OverlayPainter::new(graphics.as_mut(), &OUTLINES);
         let arrow_painter = OverlayPainter::new(graphics.as_mut(), &ARROWS);
-        let road_arrows = Overlay::hidden(road_arrows::build(&map), Color::WHITE);
+        let road_arrows = Overlay::hidden(road_arrows::build(&assets.map), Color::WHITE);
         let PlacedObjects {
             sprite_borders,
             bounding_boxes,
             ..
-        } = placed_objects;
+        } = assets.placed_objects;
         Box::new(Viewer {
             graphics,
             city_name,
@@ -125,11 +94,11 @@ pub fn run(city: &str) -> MainResult {
             road_arrows,
             bounding_boxes: Overlay::hidden(bounding_boxes, Color::BOUNDING_BOX),
             texture_borders: Overlay::hidden(sprite_borders, Color::TEXTURE_BORDER),
-            animations,
+            animations: assets.animations,
             started: now,
             lines,
             hud,
-            map,
+            map: assets.map,
             camera: Camera::new(INITIAL_POSITION),
             shows_map: false,
             last_moved: None,

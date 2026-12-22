@@ -1,0 +1,51 @@
+use main_error::MainError;
+use race_n_chase::{
+    font::{Font, FontParser},
+    map::{parse_map, Map},
+    style::parse_style,
+};
+
+use super::{
+    city_mesh::{self, Piece},
+    pedestrian::PedestrianSprites,
+    placed_objects::PlacedObjects,
+    tile_animations::TileAnimations,
+    tile_atlas::TileAtlas,
+};
+use crate::{assets::Assets, messages::Messages};
+
+/// What the viewer needs from the game's files to show a city.
+pub struct CityAssets {
+    pub map: Map,
+    pub atlas: TileAtlas,
+    pub animations: TileAnimations,
+    pub pieces: Vec<Piece>,
+    pub placed_objects: PlacedObjects,
+    pub pedestrian_sprites: PedestrianSprites,
+    pub font: Font,
+    pub messages: Messages,
+}
+
+impl CityAssets {
+    /// The style is large and only needed to build the rest, so it is not kept.
+    pub fn load(city: &str) -> Result<Self, MainError> {
+        let mut assets = Assets::new()?;
+        let map_filename = format!("{city}.CMP");
+        info!("loading map: {map_filename}");
+        let map = parse_map(assets.open(&map_filename)?)?;
+        let style_filename = format!("STYLE{:03}.G24", map.style_number);
+        info!("loading style: {style_filename}");
+        let style = parse_style(assets.open(&style_filename)?)?;
+        let atlas = TileAtlas::new(&style)?;
+        Ok(Self {
+            animations: TileAnimations::new(&style, &atlas)?,
+            pieces: city_mesh::build(&map, &atlas)?,
+            placed_objects: PlacedObjects::new(&map, &style)?,
+            pedestrian_sprites: PedestrianSprites::new(&style)?,
+            messages: Messages::load(&mut assets)?,
+            font: Font::new(&mut FontParser::from_reader(assets.open("F_MTEXT.FON")?))?,
+            map,
+            atlas,
+        })
+    }
+}
