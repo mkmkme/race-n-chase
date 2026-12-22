@@ -7,6 +7,7 @@ struct Vertex {
     float3 position [[attribute(0)]];
     float2 uv [[attribute(1)]];
     float2 tile [[attribute(2)]];
+    float see_through [[attribute(3)]];
 };
 
 struct Uniforms {
@@ -18,10 +19,12 @@ struct Varyings {
     float4 position [[position]];
     float2 uv;
     float2 tile [[flat]];
+    float see_through [[flat]];
 };
 
 vertex Varyings vertexShader(Vertex input [[stage_in]], constant Uniforms& u [[buffer(0)]]) {
-    return {u.view_projection * float4(input.position, 1.0), input.uv, input.tile};
+    return {u.view_projection * float4(input.position, 1.0), input.uv, input.tile,
+            input.see_through};
 }
 
 fragment float4 fragmentShader(Varyings input [[stage_in]],
@@ -35,5 +38,9 @@ fragment float4 fragmentShader(Varyings input [[stage_in]],
     }
     // Stay off the neighbouring tiles.
     float2 inside = clamp(input.uv, HALF_PIXEL, 1.0 - HALF_PIXEL);
-    return float4(atlas.sample(atlas_sampler, (input.tile + inside) / u.atlas_tiles).rgb, 1.0);
+    float4 color = atlas.sample(atlas_sampler, (input.tile + inside) / u.atlas_tiles);
+    if (input.see_through > 0.5 && color.a < 0.5) {
+        discard_fragment();
+    }
+    return float4(color.rgb, 1.0);
 }

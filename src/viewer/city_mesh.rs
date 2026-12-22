@@ -11,6 +11,7 @@ use super::tile_atlas::TileAtlas;
 const PIECE_SIDE: usize = 16;
 const FACES_PER_BLOCK: usize = 5;
 pub const CORNERS_PER_FACE: usize = 4;
+const FENCE_OFFSET: f32 = 0.001;
 
 // Miniquad's Metal backend only draws with 16-bit indices, which is why a city
 // is in pieces.
@@ -27,6 +28,8 @@ pub struct Vertex {
     pub uv: [f32; 2],
     /// The column and row of the tile in the atlas.
     pub tile: [f32; 2],
+    /// 1 if the transparent pixels of the tile are holes, 0 if they are solid.
+    pub see_through: f32,
 }
 
 /// The faces of a square part of the city.
@@ -36,7 +39,7 @@ pub struct Piece {
     pub vertices: Vec<Vertex>,
 }
 
-/// Build the opaque blocks of a city.
+/// Build the blocks of a city.
 pub fn build(map: &Map, atlas: &TileAtlas) -> Result<Vec<Piece>, StyleError> {
     let pieces_per_side = MAP_SIDE / PIECE_SIDE;
     let mut pieces = Vec::new();
@@ -62,32 +65,47 @@ impl Piece {
         origin: [f32; 3],
         atlas: &TileAtlas,
     ) -> Result<(), StyleError> {
-        if block.flat {
-            return Ok(());
-        }
         let faces = block.faces;
         if faces.lid != 0 {
             let corners = rotate_tile(block.slope.lid(), block.lid_rotation);
             let tile = atlas.position(Tile::lid(faces.lid), block.lid_remap)?;
-            self.add_face(corners, origin, tile);
+            self.add_face(corners, origin, tile, block.flat);
         }
-        for (number, side, mirrored) in [
-            (faces.top, Side::North, block.flip_top_bottom),
-            (faces.bottom, Side::South, block.flip_top_bottom),
-            (faces.left, Side::West, block.flip_left_right),
-            (faces.right, Side::East, block.flip_left_right),
+        for (side, number, opposite_side, opposite_number, mirrored) in [
+            (
+                Side::North,
+                faces.top,
+                Side::South,
+                faces.bottom,
+                block.flip_top_bottom,
+            ),
+            (
+                Side::West,
+                faces.left,
+                Side::East,
+                faces.right,
+                block.flip_left_right,
+            ),
         ] {
-            if number == 0 {
-                continue;
-            }
-            if let Some(mut corners) = block.slope.wall(side) {
-                if mirrored {
-                    corners = corners.map(|corner| Corner {
-                        u: 1.0 - corner.u,
-                        ..corner
-                    });
+            let wall = |side| {
+                let corners = block.slope.wall(side)?;
+                Some(if mirrored {
+                    mirror_tile(corners)
+                } else {
+                    corners
+                })
+            };
+            let is_fence = block.flat && (opposite_number == number || opposite_number == 0);
+            let opposite = if is_fence {
+                (number, wall(side).map(|corners| back(corners, side)))
+            } else {
+                (opposite_number, wall(opposite_side))
+            };
+            for (number, corners) in [(number, wall(side)), opposite] {
+                if let Some(corners) = corners.filter(|_| number != 0) {
+                    let tile = atlas.position(Tile::side(number), 0)?;
+                    self.add_face(corners, origin, tile, block.flat);
                 }
-                self.add_face(corners, origin, atlas.position(Tile::side(number), 0)?);
             }
         }
         Ok(())
@@ -98,6 +116,7 @@ impl Piece {
         corners: [Corner; CORNERS_PER_FACE],
         origin: [f32; 3],
         tile: [usize; 2],
+        see_through: bool,
     ) {
         self.vertices.extend(corners.map(|corner| Vertex {
             position: [
@@ -107,8 +126,35 @@ impl Piece {
             ],
             uv: [corner.u, corner.v],
             tile: tile.map(|position| position as f32),
+            see_through: f32::from(see_through),
         }));
     }
+}
+
+/// The other side of a fence, which stands on the north or west edge of its
+/// block. It is moved a little out of the block, so that a solid wall in the
+/// same place covers it.
+fn back(wall: [Corner; CORNERS_PER_FACE], side: Side) -> [Corner; CORNERS_PER_FACE] {
+    let [x, y] = match side {
+        Side::North => [0.0, -FENCE_OFFSET],
+        Side::South => [0.0, FENCE_OFFSET],
+        Side::West => [-FENCE_OFFSET, 0.0],
+        Side::East => [FENCE_OFFSET, 0.0],
+    };
+    let mut corners = wall.map(|corner| Corner {
+        x: corner.x + x,
+        y: corner.y + y,
+        ..corner
+    });
+    corners.reverse();
+    corners
+}
+
+fn mirror_tile(wall: [Corner; CORNERS_PER_FACE]) -> [Corner; CORNERS_PER_FACE] {
+    wall.map(|corner| Corner {
+        u: 1.0 - corner.u,
+        ..corner
+    })
 }
 
 /// Turn a tile clockwise on its lid by a number of quarter turns.

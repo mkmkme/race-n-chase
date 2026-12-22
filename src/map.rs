@@ -129,8 +129,9 @@ pub struct Block {
     pub directions: Directions,
     /// The style's tile for each face; 0 for none.
     pub faces: Faces,
-    /// Whether the faces have holes. Such a block has no right and bottom
-    /// faces; the left and top ones are seen from both sides.
+    /// Whether the faces have holes. The left tile of such a block is a fence
+    /// seen from both sides if the right one is the same or missing. The top
+    /// and bottom ones likewise make a fence at the top.
     pub flat: bool,
     /// The shape of the top.
     pub slope: Slope,

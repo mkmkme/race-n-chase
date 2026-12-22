@@ -68,6 +68,7 @@ impl City {
                 VertexAttribute::new("in_position", VertexFormat::Float3),
                 VertexAttribute::new("in_uv", VertexFormat::Float2),
                 VertexAttribute::new("in_tile", VertexFormat::Float2),
+                VertexAttribute::new("in_see_through", VertexFormat::Float1),
             ],
             shader,
             PipelineParams {
