@@ -69,6 +69,8 @@ const OVERVIEW_POSITION: Vec3 = Vec3::new(128.0, 230.0, 128.0);
 const BODY_RADIUS: f32 = 0.5;
 /// How far an explosion is above the pedestrian, in blocks, as in OpenGTA.
 const EXPLOSION_ELEVATION: f32 = 0.2;
+/// How far the explosion of a car is above it, in blocks, as in OpenGTA.
+const CAR_EXPLOSION_ELEVATION: f32 = 0.1;
 /// How far the camera is above the pedestrian, in blocks, as in OpenGTA.
 const HEIGHT_ABOVE_PEDESTRIAN: f32 = 5.0;
 /// How long the first frame of a movement is taken to be, in seconds.
@@ -265,11 +267,21 @@ impl Viewer {
     /// Move on by some seconds. Returns whether anything did move.
     fn advance(&mut self, seconds: f32) -> bool {
         self.bullets.retain_mut(|bullet| {
-            match bullet.advance(seconds, &self.map, &mut self.bystanders, &self.parked_cars) {
+            match bullet.advance(
+                seconds,
+                &self.map,
+                &mut self.bystanders,
+                &mut self.parked_cars,
+            ) {
                 Outcome::Flying => true,
                 Outcome::Gone => false,
                 Outcome::Hit => {
                     self.score.count_hit();
+                    false
+                }
+                Outcome::Wreck(position) => {
+                    let position = position + Vec3::Y * CAR_EXPLOSION_ELEVATION;
+                    self.explosions.push(Explosion::new(position));
                     false
                 }
             }

@@ -10,34 +10,51 @@ use super::{
 /// blocks. Turning positions to and fro is not exact.
 const TOLERANCE: f32 = 0.001;
 
-/// A car as something that is in the way.
+/// How much of its health a car loses by each bullet, as in OpenGTA.
+const HEALTH_PER_BULLET: u8 = 5;
+
+/// A car as something that is in the way and can be shot to pieces.
 pub struct ParkedCar {
     /// Where its middle is, in blocks: x goes east, y up and z south.
-    position: Vec3,
+    pub position: Vec3,
     rotation: Quat,
     /// Half of its size, before it is turned.
     half_size: Vec3,
     /// How far the middle of a pedestrian who touches the car is from its own,
     /// before the car is turned.
     extent: Vec3,
+    /// A car without any is a wreck.
+    health: u8,
 }
 
 impl ParkedCar {
     /// `size` is in blocks, before the car is turned: x is its width, y its height
     /// and z its length.
-    pub fn new(position: Vec3, rotation: Quat, size: Vec3) -> Self {
+    pub fn new(position: Vec3, rotation: Quat, size: Vec3, health: u8) -> Self {
         let half_size = size / 2.0;
         Self {
             position,
             rotation,
             half_size,
             extent: half_size + pedestrian::EXTENT,
+            health,
         }
     }
 
     /// Whether the car takes up the room at `position`.
     pub fn is_at(&self, position: Vec3) -> bool {
         self.to_local(position).abs().cmplt(self.half_size).all()
+    }
+
+    /// Returns whether that turned the car into a wreck.
+    pub fn take_bullet(&mut self) -> bool {
+        let was_wreck = self.is_wreck();
+        self.health = self.health.saturating_sub(HEALTH_PER_BULLET);
+        self.is_wreck() && !was_wreck
+    }
+
+    fn is_wreck(&self) -> bool {
+        self.health == 0
     }
 
     /// What is left of a level step that somebody at `position` takes. They slide
@@ -77,7 +94,7 @@ impl ParkedCar {
 pub struct CarPainter(SpritePainter);
 
 impl CarPainter {
-    /// `sprites` has one for each car.
+    /// `sprites` has one for each car, then the one of all wrecks.
     pub fn new(graphics: &mut dyn RenderingBackend, sprites: SpriteSet) -> Self {
         Self(SpritePainter::new(graphics, sprites))
     }
@@ -88,7 +105,8 @@ impl CarPainter {
         view_projection: Mat4,
         cars: &[ParkedCar],
     ) {
-        for (sprite, car) in cars.iter().enumerate() {
+        for (index, car) in cars.iter().enumerate() {
+            let sprite = if car.is_wreck() { cars.len() } else { index };
             self.0.draw(
                 graphics,
                 view_projection,

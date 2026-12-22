@@ -26,6 +26,8 @@ pub enum Outcome {
     Gone,
     /// It killed somebody.
     Hit,
+    /// It was the last one that the car at this position could take.
+    Wreck(Vec3),
 }
 
 pub struct Bullet {
@@ -55,7 +57,7 @@ impl Bullet {
         seconds: f32,
         map: &Map,
         people: &mut [Pedestrian],
-        cars: &[ParkedCar],
+        cars: &mut [ParkedCar],
     ) -> Outcome {
         let distance = seconds.min(self.time_left) * SPEED;
         self.time_left -= seconds;
@@ -76,8 +78,12 @@ impl Bullet {
                 person.kill(direction);
                 return Outcome::Hit;
             }
-            if cars.iter().any(|car| car.is_at(self.position)) {
-                return Outcome::Gone;
+            if let Some(car) = cars.iter_mut().find(|car| car.is_at(self.position)) {
+                return if car.take_bullet() {
+                    Outcome::Wreck(car.position)
+                } else {
+                    Outcome::Gone
+                };
             }
         }
         if self.time_left > 0.0 {

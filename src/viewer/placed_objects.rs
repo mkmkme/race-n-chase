@@ -29,6 +29,8 @@ const FULL_TURN: f32 = 1024.0;
 /// The `remap` of a car that keeps the colours of its sprite. The numbers after
 /// it stand for the remaps of its model.
 const PLAIN_CAR: u8 = 128;
+/// The sprite of every car that exploded, as in OpenGTA.
+const WRECK: u16 = 0;
 
 /// The objects and parked cars of a city.
 pub struct PlacedObjects {
@@ -36,7 +38,7 @@ pub struct PlacedObjects {
     pub atlas: SpriteAtlas,
     /// Where those are, from the topmost of those at the same height.
     pub sprites: Vec<Quad>,
-    /// One for each car.
+    /// One for each car, then the one of all wrecks.
     pub car_sprites: SpriteSet,
     /// The edges of the sprites, including the cars.
     pub sprite_borders: Vec<Quad>,
@@ -52,12 +54,11 @@ impl PlacedObjects {
             map.objects.iter().partition(|object| object.is_car());
         // NYC has some cars twice.
         let mut parking_spots = HashSet::new();
-        let cars: Vec<_> = cars
+        let (cars, parked_cars): (Vec<_>, Vec<_>) = cars
             .into_iter()
             .filter(|car| parking_spots.insert((car.x, car.y)))
             .filter_map(|car| PlacedObject::car(car, style))
-            .collect();
-        let parked_cars = cars.iter().map(PlacedObject::parked_car).collect();
+            .unzip();
         let objects: Vec<_> = objects
             .into_iter()
             .filter_map(|object| PlacedObject::object(object, style))
@@ -74,7 +75,9 @@ impl PlacedObjects {
                 ))
             })
             .unzip();
-        let car_sprites = SpriteSet::new(style, cars.iter().filter_map(|car| car.sprite))?;
+        let wreck = SpriteIdentifier::base(style.sprite_numbers.reindex(WRECK, SpriteType::WCar));
+        let car_sprites = cars.iter().filter_map(|car| car.sprite).chain([wreck]);
+        let car_sprites = SpriteSet::new(style, car_sprites)?;
         let car_borders = cars.iter().zip(car_sprites.sprites());
         sprite_borders.extend(car_borders.map(|(car, sprite)| car.border(sprite.size)));
         let bounding_boxes = objects
@@ -143,7 +146,8 @@ impl PlacedObject {
         Some(Self::new(object, sprite, footprint, info.depth as f32))
     }
 
-    fn car(car: &MapObject, style: &Style) -> Option<Self> {
+    /// A car, also as something in the way of pedestrians and bullets.
+    fn car(car: &MapObject, style: &Style) -> Option<(Self, ParkedCar)> {
         let Some(info) = style.find_car_by_model(car.kind) else {
             warn!("The style has no car model {}", car.kind);
             return None;
@@ -163,12 +167,9 @@ impl PlacedObject {
             width: f32::from(info.width),
             height: f32::from(info.height),
         };
-        Some(Self::new(
-            car,
-            Some(sprite),
-            footprint,
-            f32::from(info.depth),
-        ))
+        let car = Self::new(car, Some(sprite), footprint, f32::from(info.depth));
+        let parked_car = car.parked_car(info.damageable);
+        Some((car, parked_car))
     }
 
     /// A flat quad, centred on the object and turned with it. `size` is in
@@ -184,11 +185,10 @@ impl PlacedObject {
         self.quad(size, OUTLINE_ELEVATION, WHOLE_AREA)
     }
 
-    /// The object as something in the way of pedestrians.
-    fn parked_car(&self) -> ParkedCar {
+    fn parked_car(&self, health: u8) -> ParkedCar {
         let Size { width, height } = self.footprint;
         let size = Vec3::new(width, self.depth, height) / PIXELS_PER_BLOCK;
-        ParkedCar::new(self.position, self.rotation, size)
+        ParkedCar::new(self.position, self.rotation, size, health)
     }
 
     /// The bottom and top of the object's box, which starts at the object and,
