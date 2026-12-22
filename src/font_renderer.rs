@@ -32,9 +32,10 @@ impl FontRenderer {
         renderer
     }
 
-    pub fn set_text(&mut self, graphics: &mut dyn RenderingBackend, text: &str) {
+    /// Returns how wide the text is.
+    pub fn set_text(&mut self, graphics: &mut dyn RenderingBackend, text: &str) -> f32 {
         self.clear();
-        self.add_text(graphics, text, Point::new(0.0, 0.0));
+        self.add_text(graphics, text, Point::new(0.0, 0.0))
     }
 
     pub fn clear(&mut self) {

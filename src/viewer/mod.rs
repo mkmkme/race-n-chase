@@ -26,6 +26,7 @@ mod pedestrian_painter;
 mod placed_objects;
 mod quad_mesh;
 mod road_arrows;
+mod score;
 mod sprite_atlas;
 mod tile_animations;
 mod tile_atlas;
@@ -33,7 +34,7 @@ mod tile_atlas;
 pub use self::keys::keys_help;
 use self::{
     blood::BloodPainter,
-    bullet::Bullet,
+    bullet::{Bullet, Outcome},
     camera::{Camera, Flight, View},
     city::City,
     city_assets::CityAssets,
@@ -44,6 +45,7 @@ use self::{
     pedestrian::Pedestrian,
     pedestrian_painter::PedestrianPainter,
     placed_objects::PlacedObjects,
+    score::{Score, ScorePainter},
     tile_animations::TileAnimations,
 };
 use crate::{
@@ -74,6 +76,11 @@ pub fn run(city: &str) -> MainResult {
         let mut graphics = window::new_rendering_backend();
         let now = date::now();
         let lines = Lines::new(graphics.as_mut());
+        let score_painter = ScorePainter::new(
+            graphics.as_mut(),
+            assets.font.clone(),
+            assets.wanted_sprites,
+        );
         let hud = Hud::new(
             graphics.as_mut(),
             assets.font,
@@ -109,6 +116,8 @@ pub fn run(city: &str) -> MainResult {
             pedestrian_painter,
             blood_painter,
             pedestrian: None,
+            score: Score::default(),
+            score_painter,
             view_before_pedestrian: View::TopDown,
             bystanders: Vec::new(),
             bullet_painter,
@@ -151,6 +160,9 @@ struct Viewer {
     blood_painter: BloodPainter,
     /// The camera looks down on them, if there is one.
     pedestrian: Option<Pedestrian>,
+    /// What the pedestrian has.
+    score: Score,
+    score_painter: ScorePainter,
     /// What to return to when the pedestrian is removed.
     view_before_pedestrian: View,
     /// Pedestrians who only stand around, or lie dead while the camera sees them.
@@ -204,6 +216,7 @@ impl Viewer {
         self.camera.position = pedestrian.position + Vec3::Y * HEIGHT_ABOVE_PEDESTRIAN;
         self.set_view(View::TopDown);
         self.pedestrian = Some(pedestrian);
+        self.score = Score::default();
     }
 
     /// Let somebody else stand where the pedestrian is.
@@ -224,8 +237,16 @@ impl Viewer {
 
     /// Move on by some seconds. Returns whether anything did move.
     fn advance(&mut self, seconds: f32) -> bool {
-        self.bullets
-            .retain_mut(|bullet| bullet.advance(seconds, &self.map, &mut self.bystanders));
+        self.bullets.retain_mut(|bullet| {
+            match bullet.advance(seconds, &self.map, &mut self.bystanders) {
+                Outcome::Flying => true,
+                Outcome::Gone => false,
+                Outcome::Hit => {
+                    self.score.count_hit();
+                    false
+                }
+            }
+        });
         let mut moved = false;
         for bystander in &mut self.bystanders {
             moved |= bystander.advance(seconds, &self.map, &self.parked_cars);
@@ -312,13 +333,18 @@ impl Viewer {
             self.outline_painter
                 .draw(graphics, view_projection, outlines);
         }
+        let now = date::now();
+        if self.pedestrian.is_some() {
+            self.score_painter
+                .draw(graphics, viewport, &self.score, now - self.started);
+        }
         self.hud.draw(
             graphics,
             &self.lines,
             viewport,
             &self.map,
             self.camera.position,
-            date::now(),
+            now,
         );
     }
 }
@@ -341,7 +367,8 @@ impl EventHandler for Viewer {
         animations.update(now - self.started, |position, pixels| {
             city.replace_tile(graphics.as_mut(), position, pixels);
         });
-        if moved || !self.animations.is_empty() {
+        let is_wanted = self.pedestrian.is_some() && self.score.is_wanted();
+        if moved || is_wanted || !self.animations.is_empty() {
             // The event loop blocks, so keep it running while things move.
             window::schedule_update();
         }
@@ -473,6 +500,7 @@ impl Drop for Viewer {
         self.bullet_shape.delete(self.graphics.as_mut());
         self.bullet_painter.delete(self.graphics.as_mut());
         self.outline_painter.delete(self.graphics.as_mut());
+        self.score_painter.delete(self.graphics.as_mut());
         self.hud.delete(self.graphics.as_mut());
         self.lines.delete(self.graphics.as_mut());
     }

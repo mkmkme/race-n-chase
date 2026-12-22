@@ -10,6 +10,7 @@ use super::{
     city_mesh::{self, Piece},
     pedestrian::PedestrianSprites,
     placed_objects::PlacedObjects,
+    score::WantedSprites,
     tile_animations::TileAnimations,
     tile_atlas::TileAtlas,
 };
@@ -24,6 +25,7 @@ pub struct CityAssets {
     pub placed_objects: PlacedObjects,
     pub pedestrian_sprites: PedestrianSprites,
     pub blood_sprites: BloodSprites,
+    pub wanted_sprites: WantedSprites,
     pub font: Font,
     /// Half as high as `font`.
     pub small_font: Font,
@@ -52,6 +54,7 @@ impl CityAssets {
             placed_objects: PlacedObjects::new(&map, &style)?,
             pedestrian_sprites: PedestrianSprites::new(&style)?,
             blood_sprites: BloodSprites::new(&style)?,
+            wanted_sprites: WantedSprites::new(&style)?,
             messages,
             font: load_font("F_MTEXT.FON")?,
             small_font: load_font("F_MMISS.FON")?,

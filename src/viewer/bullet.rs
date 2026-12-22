@@ -19,6 +19,14 @@ const LIFETIME: f32 = 1.0;
 /// rise as much, and [`standing_height`] looks no further up.
 const LONGEST_STEP: f32 = 0.1;
 
+/// What became of a bullet.
+pub enum Outcome {
+    Flying,
+    Gone,
+    /// It killed somebody.
+    Hit,
+}
+
 pub struct Bullet {
     /// In blocks: x goes east, y up and z south.
     position: Vec3,
@@ -41,8 +49,7 @@ impl Bullet {
     }
 
     /// Fly on for some seconds, up to a wall or somebody alive, who is killed.
-    /// Returns whether the bullet is still there.
-    pub fn advance(&mut self, seconds: f32, map: &Map, people: &mut [Pedestrian]) -> bool {
+    pub fn advance(&mut self, seconds: f32, map: &Map, people: &mut [Pedestrian]) -> Outcome {
         let distance = seconds.min(self.time_left) * SPEED;
         self.time_left -= seconds;
         let steps = (distance / LONGEST_STEP).ceil();
@@ -50,7 +57,7 @@ impl Bullet {
         let step = direction * distance / steps.max(1.0);
         for _ in 0..steps as usize {
             let Some(position) = obstacles::fly(map, self.position, step) else {
-                return false;
+                return Outcome::Gone;
             };
             // Fly up slopes, but not down.
             let lowest = standing_height(position, map);
@@ -60,10 +67,14 @@ impl Bullet {
                 .find(|person| person.is_alive() && person.is_at(self.position));
             if let Some(person) = hit {
                 person.kill(direction);
-                return false;
+                return Outcome::Hit;
             }
         }
-        self.time_left > 0.0
+        if self.time_left > 0.0 {
+            Outcome::Flying
+        } else {
+            Outcome::Gone
+        }
     }
 
     /// The shape of every bullet, around the origin.

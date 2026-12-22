@@ -36,7 +36,7 @@ pub struct SpriteTexture {
 }
 
 impl SpriteTexture {
-    fn new(graphics: &mut dyn RenderingBackend, bitmap: &SpriteBitmap) -> Self {
+    pub fn new(graphics: &mut dyn RenderingBackend, bitmap: &SpriteBitmap) -> Self {
         let pixels = scale2x(bitmap);
         let size = [bitmap.width, bitmap.height].map(|side| usize::from(side) * 2);
         let texture = new_sharp_texture(graphics, size, pixels.as_flattened());
