@@ -127,3 +127,56 @@ fn scale2x(bitmap: &SpriteBitmap) -> Vec<[u8; 4]> {
     }
     scaled
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const A: [u8; 4] = [200, 0, 0, 255];
+    const B: [u8; 4] = [0, 0, 200, 255];
+    const CLEAR: [u8; 4] = [0; 4];
+
+    fn bitmap(width: u8, rows: &[&[[u8; 4]]]) -> SpriteBitmap {
+        SpriteBitmap {
+            width,
+            height: rows.len() as u8,
+            pixels: rows.concat().concat(),
+        }
+    }
+
+    #[test]
+    fn scale2x_repeats_a_single_pixel() {
+        assert_eq!(scale2x(&bitmap(1, &[&[A]])), [A; 4]);
+    }
+
+    #[test]
+    fn scale2x_rounds_diagonal_edges() {
+        let scaled = scale2x(&bitmap(2, &[&[A, B], &[B, A]]));
+        #[rustfmt::skip]
+        let expected = [
+            A, A, B, B,
+            A, B, A, B,
+            B, A, B, A,
+            B, B, A, A,
+        ];
+        assert_eq!(scaled, expected);
+    }
+
+    #[test]
+    fn scale2x_keeps_a_uniform_power_of_two_sprite() {
+        let row: &[_] = &[A; 4];
+        assert_eq!(scale2x(&bitmap(4, &[row; 4])), [A; 64]);
+    }
+
+    #[test]
+    fn scale2x_lets_the_padding_cut_the_last_corner() {
+        // Like OpenGTA, the 3x3 sprite is padded to 4x4 with transparent
+        // pixels before scaling, so its bottom-right pixel sees transparent
+        // neighbours to the right and below.
+        let row: &[_] = &[A; 3];
+        let scaled = scale2x(&bitmap(3, &[row; 3]));
+        let mut expected = [A; 36];
+        expected[35] = CLEAR;
+        assert_eq!(scaled, expected);
+    }
+}
