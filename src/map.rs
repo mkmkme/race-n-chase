@@ -55,6 +55,27 @@ impl Map {
         self.columns.block_ids(x, y).len()
     }
 
+    /// How high the ground is below a point, or around it if the point is
+    /// inside something solid. Unlike elsewhere in a map, heights are counted
+    /// from its bottom up. Outside of the map, the ground is at its bottom.
+    pub fn ground_below(&self, x: f32, y: f32, height: f32) -> f32 {
+        let in_map = 0.0..MAP_SIDE as f32;
+        if !in_map.contains(&x) || !in_map.contains(&y) {
+            return 0.0;
+        }
+        let mut ground = 0.0;
+        for (level, block) in (0u8..).map(f32::from).zip(self.column(x as u8, y as u8)) {
+            // Blocks above the point only matter if there is no gap below them.
+            if level > height && level > ground {
+                break;
+            }
+            if let Some(block_ground) = block.ground_at(x.fract(), y.fract()) {
+                ground = level + block_ground;
+            }
+        }
+        ground
+    }
+
     /// The smallest sector that covers a column.
     pub fn sector_at(&self, x: u8, y: u8) -> Option<&Sector> {
         self.sectors
@@ -175,6 +196,21 @@ impl Block {
             feature: BlockFeature::new(extra & 7),
             railway: extra & 0x80 != 0,
         })
+    }
+
+    /// How high above the bottom of the block one stands at a point of it, all
+    /// from 0 to 1. Blocks of water, road, pavement or field are the space above
+    /// a surface, which is the lid of the block below, unless they are slopes.
+    fn ground_at(&self, x: f32, y: f32) -> Option<f32> {
+        match self.kind {
+            BlockKind::Air if self.faces.lid == 0 || self.flat => None,
+            BlockKind::Water | BlockKind::Road | BlockKind::Pavement | BlockKind::Field
+                if self.slope.is_flat() =>
+            {
+                Some(0.0)
+            }
+            _ => Some(self.slope.height_at(x, y)),
+        }
     }
 }
 

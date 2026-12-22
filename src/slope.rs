@@ -60,6 +60,10 @@ impl Slope {
         (number <= 44).then_some(Self(number))
     }
 
+    pub fn is_flat(self) -> bool {
+        self.0 == 0
+    }
+
     /// The numbers come in runs that climb a block in 2, 8 or 1 steps, one run
     /// for each side.
     fn incline(self) -> Incline {
