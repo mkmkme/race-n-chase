@@ -108,10 +108,12 @@ impl<T: Decoder + Iterator<Item = io::Result<char>>> Parser<T> {
             let c = c?;
             match c {
                 '[' => {
-                    if self.state == State::NewToken {
-                        self.state = State::ParsingKey;
-                    } else {
+                    if self.state == State::ParsingValue {
                         internal.push(c);
+                    } else {
+                        // The French file has a stray bracket before a key.
+                        self.state = State::ParsingKey;
+                        internal.clear();
                     }
                 }
                 ']' => {
