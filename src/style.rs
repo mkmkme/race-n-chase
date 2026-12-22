@@ -22,6 +22,7 @@ const CAR_INFO_SIZE: usize = 174;
 const HLS_REMAPS_OFFSET: usize = 22;
 pub(crate) const GRY_REMAPS_OFFSET: usize = 94;
 const DOOR_INFO_SIZE: usize = 8;
+pub(crate) const OBJECT_INFO_SIZE: usize = 20;
 const MAX_DOORS: i16 = 2;
 /// How many alternative colours a style stores for each car.
 pub const REMAPS_PER_CAR: u8 = 12;
@@ -252,6 +253,40 @@ impl CarInfo {
     }
 }
 
+/// The record of a kind of object that a map can place. The names follow
+/// OpenGTA; it does not say what the status is or how `aux` is used.
+#[derive(Debug)]
+pub struct ObjectInfo {
+    pub width: u32,
+    pub height: u32,
+    pub depth: u32,
+    /// Offset of the object's sprite within the object category.
+    pub sprite_number: u16,
+    pub weight: u16,
+    pub aux: u16,
+    pub status: i8,
+    /// How many objects this one breaks into; 0 in all the game's styles.
+    pub into_count: u8,
+}
+
+impl ObjectInfo {
+    fn new(record: &[u8; OBJECT_INFO_SIZE]) -> Self {
+        let u16_at = |offset: usize| u16::from_le_bytes([record[offset], record[offset + 1]]);
+        let u32_at =
+            |offset: usize| u32::from_le_bytes([0, 1, 2, 3].map(|byte| record[offset + byte]));
+        Self {
+            width: u32_at(0),
+            height: u32_at(4),
+            depth: u32_at(8),
+            sprite_number: u16_at(12),
+            weight: u16_at(14),
+            aux: u16_at(16),
+            status: record[18].cast_signed(),
+            into_count: record[19],
+        }
+    }
+}
+
 /// How to change a car's hue, lightness and saturation.
 #[derive(Debug)]
 pub struct HlsRemap {
@@ -295,6 +330,7 @@ pub(crate) trait StyleColors {
 pub struct Style {
     pub sprite_numbers: SpriteNumbers,
     pub cars: Vec<CarInfo>,
+    pub objects: Vec<ObjectInfo>,
     pub animations: Vec<TileAnimation>,
     pub(crate) tiles: Tiles,
     pub(crate) sprite_info: Vec<SpriteInfo>,
@@ -453,6 +489,8 @@ pub enum StyleError {
     InvalidSpriteSize { width: u8, height: u8, size: u16 },
     #[error("Invalid sprite delta count {0}, expected at most 32")]
     InvalidDeltaCount(u8),
+    #[error("Object info section size {0} is not a multiple of 20")]
+    InvalidObjectInfoSize(u32),
     #[error("Car info has {0} doors (at most 2 expected)")]
     InvalidDoorCount(i16),
     #[error("Palette index section size must be a multiple of 2")]
@@ -565,6 +603,18 @@ pub(crate) fn read_sprite_info<const N: usize>(
     }
 
     Ok(sprites)
+}
+
+pub(crate) fn read_object_info(
+    reader: &mut impl Read,
+    size: u32,
+) -> Result<Vec<ObjectInfo>, StyleError> {
+    let bytes = read_section(reader, u64::from(size))?;
+    let (records, rest) = bytes.as_chunks();
+    if !rest.is_empty() {
+        return Err(StyleError::InvalidObjectInfoSize(size));
+    }
+    Ok(records.iter().map(ObjectInfo::new).collect())
 }
 
 /// Read the car records. `remaps` gives a car's remaps from its position in
@@ -684,14 +734,6 @@ pub(crate) fn read_section(reader: &mut impl Read, size: u64) -> io::Result<Vec<
         return Err(io::ErrorKind::UnexpectedEof.into());
     }
     Ok(bytes)
-}
-
-pub(crate) fn skip(reader: &mut impl Read, bytes: u64) -> io::Result<()> {
-    let skipped = io::copy(&mut reader.by_ref().take(bytes), &mut io::sink())?;
-    if skipped != bytes {
-        return Err(io::ErrorKind::UnexpectedEof.into());
-    }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -917,6 +959,7 @@ mod tests {
         Style {
             sprite_numbers: SpriteNumbers([0; SPRITE_TYPE_COUNT]),
             cars: Vec::new(),
+            objects: Vec::new(),
             animations: Vec::new(),
             tiles: Tiles::new([0; 3], Vec::new()),
             sprite_info: vec![SpriteInfo {

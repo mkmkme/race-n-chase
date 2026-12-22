@@ -6,8 +6,8 @@ use std::{
 use log::info;
 
 use crate::style::{
-    read_car_info, read_section, read_sprite_info, read_sprite_numbers, skip, tile_bytes,
-    SpritePlace, SpriteType, Style, StyleColors, StyleError, EXPECTED_SPRITE_NUMBER,
+    read_car_info, read_object_info, read_section, read_sprite_info, read_sprite_numbers,
+    tile_bytes, SpritePlace, SpriteType, Style, StyleColors, StyleError, EXPECTED_SPRITE_NUMBER,
 };
 use crate::tiles::{read_animations, Tile, TileKind, Tiles, REMAPS_PER_TILE};
 
@@ -17,7 +17,6 @@ const PALETTE_SIZE: usize = COLOR_COUNT * 3;
 const REMAP_TABLES_SIZE: usize = COLOR_COUNT * COLOR_COUNT;
 const TILE_SIZE: u32 = 4096;
 const TILE_PAGE_SIZE: u64 = 65536;
-const OBJECT_INFO_SIZE: u32 = 20;
 
 /// Parses the 8-bit styles, whose sprites all share one palette.
 pub struct GryParser<R>(BufReader<R>);
@@ -101,7 +100,7 @@ impl<R: Read> GryParser<R> {
             .as_chunks()
             .0
             .to_vec();
-        skip(reader, header.object_info_size.into())?;
+        let objects = read_object_info(reader, header.object_info_size)?;
         let cars = read_car_info(reader, header.car_info_size, |_, remaps| {
             remaps.map(u16::from)
         })?;
@@ -131,16 +130,13 @@ impl<R: Read> GryParser<R> {
                 sprite_type.name()
             );
         }
-        info!(
-            "#object-info: {} #car-info: {}",
-            header.object_info_size / OBJECT_INFO_SIZE,
-            cars.len()
-        );
+        info!("#object-info: {} #car-info: {}", objects.len(), cars.len());
 
         let colors = palette.as_chunks::<3>().0;
         Ok(Style {
             sprite_numbers,
             cars,
+            objects,
             animations,
             tiles,
             sprite_info,
@@ -234,7 +230,7 @@ fn sprite_place(record: &[u8; 10]) -> SpritePlace {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::style::GRY_REMAPS_OFFSET;
+    use crate::style::{GRY_REMAPS_OFFSET, OBJECT_INFO_SIZE};
 
     #[test]
     fn channels_expand_to_the_full_range() {
@@ -277,7 +273,7 @@ mod tests {
             PALETTE_SIZE as u32,
             REMAP_TABLES_SIZE as u32,
             2,
-            OBJECT_INFO_SIZE,
+            OBJECT_INFO_SIZE as u32,
             car.len() as u32,
             sprite.len() as u32,
             2,
@@ -290,7 +286,7 @@ mod tests {
         file.extend(vec![0xff; 4 * TILE_SIZE as usize + 1]);
         file.extend(palette);
         file.extend(vec![0; REMAP_TABLES_SIZE]);
-        file.extend(vec![0xff; 2 + OBJECT_INFO_SIZE as usize]);
+        file.extend(vec![0xff; 2 + OBJECT_INFO_SIZE]);
         file.extend(car);
         file.extend(sprite);
         file.extend([0, 1]);

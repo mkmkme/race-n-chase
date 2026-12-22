@@ -7,8 +7,9 @@ use std::{
 use log::{info, warn};
 
 use crate::style::{
-    read_car_info, read_section, read_sprite_info, read_sprite_numbers, skip, tile_bytes,
-    SpritePlace, Style, StyleColors, StyleError, EXPECTED_SPRITE_NUMBER, REMAPS_PER_CAR,
+    read_car_info, read_object_info, read_section, read_sprite_info, read_sprite_numbers,
+    tile_bytes, SpritePlace, Style, StyleColors, StyleError, EXPECTED_SPRITE_NUMBER,
+    REMAPS_PER_CAR,
 };
 use crate::tiles::{read_animations, Tile, Tiles, REMAPS_PER_TILE};
 
@@ -222,7 +223,7 @@ impl<R: Read> G24Parser<R> {
             .copied()
             .map(u16::from_le_bytes)
             .collect();
-        skip(&mut self.0, u64::from(header.object_info_size))?;
+        let objects = read_object_info(&mut self.0, header.object_info_size)?;
         let cars = read_car_info(&mut self.0, header.car_info_size, |car, _| {
             let first_remap = car * usize::from(REMAPS_PER_CAR);
             std::array::from_fn(|remap| (first_remap + remap) as u16)
@@ -234,6 +235,7 @@ impl<R: Read> G24Parser<R> {
         Ok(Style {
             sprite_numbers,
             cars,
+            objects,
             animations,
             tiles,
             sprite_info,
