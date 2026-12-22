@@ -5,7 +5,7 @@ use std::{
 
 use main_error::{MainError, MainResult};
 use miniquad::{FilterMode, MipmapFilterMode, RenderingBackend, TextureId};
-use race_n_chase::g24parser::{G24Sprites, SpriteBitmap};
+use race_n_chase::g24parser::{G24Style, SpriteBitmap};
 
 use crate::geometry::Size;
 
@@ -41,9 +41,9 @@ pub struct SpriteCache {
 impl SpriteCache {
     // Decode the first sprite before opening the window so startup errors
     // can still be returned to the command line.
-    pub fn load_bitmap(sprites: &G24Sprites, index: u16) -> Result<SpriteBitmap, MainError> {
+    pub fn load_bitmap(style: &G24Style, index: u16) -> Result<SpriteBitmap, MainError> {
         info!("sprite not loaded sprnum: {index} remap: -1");
-        let bitmap = sprites.sprite_bitmap(usize::from(index))?;
+        let bitmap = style.sprite_bitmap(usize::from(index))?;
         if bitmap.width == 0 || bitmap.height == 0 {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -63,11 +63,11 @@ impl SpriteCache {
     pub fn load(
         &mut self,
         graphics: &mut dyn RenderingBackend,
-        sprites: &G24Sprites,
+        style: &G24Style,
         index: u16,
     ) -> MainResult {
         if let Entry::Vacant(entry) = self.textures.entry(index) {
-            let bitmap = Self::load_bitmap(sprites, index)?;
+            let bitmap = Self::load_bitmap(style, index)?;
             entry.insert(SpriteTexture::new(graphics, &bitmap));
         }
         Ok(())

@@ -5,7 +5,7 @@ use std::{
 };
 use thiserror::Error;
 
-use log::{info, warn};
+use log::{debug, info, warn};
 
 const HEADER_GRAPHICS_VERSION: u32 = 336;
 const TILE_SIZE: u64 = 4096;
@@ -14,6 +14,9 @@ const CLUTS_PER_PAGE: usize = 64;
 const SPRITE_PAGE_SIDE: usize = 256;
 const SPRITE_TYPE_COUNT: usize = 21;
 const EXPECTED_SPRITE_NUMBER: u32 = (SPRITE_TYPE_COUNT * size_of::<u16>()) as u32;
+const CAR_INFO_SIZE: usize = 174;
+const DOOR_INFO_SIZE: usize = 8;
+const MAX_DOORS: i16 = 2;
 
 pub struct G24Parser<R = File>(BufReader<R>);
 
@@ -133,6 +136,26 @@ pub struct SpriteInfo {
     pub deltas: Vec<DeltaInfo>,
 }
 
+/// A door position, in pixels from the car's centre.
+#[derive(Debug)]
+pub struct DoorInfo {
+    pub x: i16,
+    pub y: i16,
+}
+
+/// A vehicle model's record from the car info section.
+#[derive(Debug)]
+pub struct CarInfo {
+    pub width: i16,
+    pub height: i16,
+    pub depth: i16,
+    /// Offset of the car's sprite within its vehicle type's category.
+    pub sprite_number: u16,
+    pub vehicle_type: u8,
+    pub model: u8,
+    pub doors: Vec<DoorInfo>,
+}
+
 pub struct SpriteBitmap {
     pub width: u8,
     pub height: u8,
@@ -140,8 +163,9 @@ pub struct SpriteBitmap {
     pub pixels: Vec<u8>,
 }
 
-pub struct G24Sprites {
+pub struct G24Style {
     pub sprite_numbers: SpriteNumbers,
+    pub cars: Vec<CarInfo>,
     sprite_info: Vec<SpriteInfo>,
     sprite_graphics: Vec<u8>,
     clut: Vec<u8>,
@@ -149,7 +173,11 @@ pub struct G24Sprites {
     tile_clut_count: usize,
 }
 
-impl G24Sprites {
+impl G24Style {
+    pub fn find_car_by_model(&self, model: u8) -> Option<&CarInfo> {
+        self.cars.iter().find(|car| car.model == model)
+    }
+
     /// Decode the base sprite without a remap or deltas.
     pub fn sprite_bitmap(&self, id: usize) -> Result<SpriteBitmap, G24ParserError> {
         let info = self
@@ -278,6 +306,8 @@ pub enum G24ParserError {
     InvalidSpriteSize { width: u8, height: u8, size: u16 },
     #[error("Invalid sprite delta count {0}, expected at most 32")]
     InvalidDeltaCount(u8),
+    #[error("Car info has {0} doors (at most 2 expected)")]
+    InvalidDoorCount(i16),
     #[error("Palette index section size must be a multiple of 2")]
     InvalidPaletteIndexSize,
     #[error("Sprite index {0} is out of range")]
@@ -362,8 +392,9 @@ impl<R: Read> G24Parser<R> {
         })
     }
 
-    /// Read the sprite sections from a stream positioned at the G24 header.
-    pub fn parse_sprites(&mut self) -> Result<G24Sprites, G24ParserError> {
+    /// Read the sprite and car sections from a stream positioned at the G24
+    /// header.
+    pub fn parse_style(&mut self) -> Result<G24Style, G24ParserError> {
         let header = self.parse_header()?;
         let bytes_before_clut = header.bytes_before_clut()?;
         info!("Anim size: {}", header.animation_size);
@@ -399,13 +430,15 @@ impl<R: Read> G24Parser<R> {
             .copied()
             .map(u16::from_le_bytes)
             .collect();
-        self.skip(u64::from(header.object_info_size) + u64::from(header.car_info_size))?;
+        self.skip(u64::from(header.object_info_size))?;
+        let cars = self.read_car_info(header.car_info_size)?;
         let sprite_info = self.read_sprite_info(header.sprite_info_size)?;
         let sprite_graphics = self.read_section(u64::from(header.sprite_graphics_size))?;
         let sprite_numbers = self.read_sprite_numbers()?;
 
-        Ok(G24Sprites {
+        Ok(G24Style {
             sprite_numbers,
+            cars,
             sprite_info,
             sprite_graphics,
             clut,
@@ -461,6 +494,49 @@ impl<R: Read> G24Parser<R> {
         }
 
         Ok(sprites)
+    }
+
+    fn read_car_info(&mut self, size: u32) -> Result<Vec<CarInfo>, G24ParserError> {
+        let mut section = self.0.by_ref().take(u64::from(size));
+        let mut cars = Vec::new();
+
+        while section.limit() != 0 {
+            let mut record = [0; CAR_INFO_SIZE];
+            section.read_exact(&mut record)?;
+            let i16_at = |offset: usize| i16::from_le_bytes([record[offset], record[offset + 1]]);
+            let door_count = i16_at(172);
+            // OpenGTA warns and ignores the doors, which leaves it reading
+            // the rest of the section from the wrong place.
+            if !(0..=MAX_DOORS).contains(&door_count) {
+                warn!("num-doors: {door_count} > 2 ???");
+                return Err(G24ParserError::InvalidDoorCount(door_count));
+            }
+            let mut doors = Vec::with_capacity(door_count as usize);
+            for _ in 0..door_count {
+                let mut door = [0; DOOR_INFO_SIZE];
+                section.read_exact(&mut door)?;
+                doors.push(DoorInfo {
+                    y: i16::from_le_bytes([door[0], door[1]]),
+                    x: i16::from_le_bytes([door[2], door[3]]),
+                });
+            }
+            debug!(
+                "car of size {} is read ({door_count} doors)",
+                CAR_INFO_SIZE + doors.len() * DOOR_INFO_SIZE
+            );
+
+            cars.push(CarInfo {
+                width: i16_at(0),
+                height: i16_at(2),
+                depth: i16_at(4),
+                sprite_number: u16::from_le_bytes([record[6], record[7]]),
+                vehicle_type: record[106],
+                model: record[107],
+                doors,
+            });
+        }
+
+        Ok(cars)
     }
 
     fn read_sprite_numbers(&mut self) -> io::Result<SpriteNumbers> {

@@ -6,7 +6,7 @@ use miniquad::{
 
 use crate::{
     color::Color,
-    geometry::{Rect, Size},
+    geometry::{Point, Rect, Size},
 };
 
 const GLSL_VERTEX: &str = include_str!("shaders/line.vert");
@@ -90,21 +90,47 @@ impl Lines {
         }: Rect,
         color: Color,
     ) {
-        graphics.apply_pipeline(&self.pipeline);
-        graphics.apply_bindings_from_slice(&[self.vertices], self.indices, &[]);
         for edge in [
             Rect::new(x - 0.5, y - 0.5, width + 1.0, 1.0),
             Rect::new(x - 0.5, y + height - 0.5, width + 1.0, 1.0),
             Rect::new(x - 0.5, y - 0.5, 1.0, height + 1.0),
             Rect::new(x + width - 0.5, y - 0.5, 1.0, height + 1.0),
         ] {
-            let uniforms = Uniforms {
-                rect: edge.to_clip_space(viewport),
-                color: color.to_array(),
-            };
-            graphics.apply_uniforms(UniformsSource::table(&uniforms));
-            graphics.draw(0, QUAD_INDICES.len() as i32, 1);
+            self.fill_rect(graphics, viewport, edge, color);
         }
+    }
+
+    /// Draws a point one point wide, as `GL_POINTS` does at its default size.
+    pub fn draw_point(
+        &self,
+        graphics: &mut dyn RenderingBackend,
+        viewport: Size,
+        Point { x, y }: Point,
+        color: Color,
+    ) {
+        self.fill_rect(
+            graphics,
+            viewport,
+            Rect::new(x - 0.5, y - 0.5, 1.0, 1.0),
+            color,
+        );
+    }
+
+    fn fill_rect(
+        &self,
+        graphics: &mut dyn RenderingBackend,
+        viewport: Size,
+        rect: Rect,
+        color: Color,
+    ) {
+        graphics.apply_pipeline(&self.pipeline);
+        graphics.apply_bindings_from_slice(&[self.vertices], self.indices, &[]);
+        let uniforms = Uniforms {
+            rect: rect.to_clip_space(viewport),
+            color: color.to_array(),
+        };
+        graphics.apply_uniforms(UniformsSource::table(&uniforms));
+        graphics.draw(0, QUAD_INDICES.len() as i32, 1);
     }
 
     pub fn delete(&self, graphics: &mut dyn RenderingBackend) {

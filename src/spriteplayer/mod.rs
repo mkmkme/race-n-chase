@@ -1,10 +1,11 @@
-use std::{io, ops::RangeInclusive};
+use std::{collections::HashMap, io, ops::RangeInclusive};
 
 use main_error::MainResult;
 use miniquad::{date, window, EventHandler, KeyCode, KeyMods, PassAction, RenderingBackend};
 use race_n_chase::{
     font::{Font, FontParser},
-    g24parser::{G24Parser, G24Sprites, SpriteType},
+    fxt::parse_fxt_reader,
+    g24parser::{CarInfo, G24Parser, G24Style, SpriteType},
 };
 
 mod line;
@@ -37,22 +38,31 @@ const BOUNDING_BOX_COLOR: Color = Color::WHITE;
 const LABEL_POSITION: Point = Point::new(10.0, 10.0);
 /// Seconds between frames while playing, as in OpenGTA.
 const PLAYBACK_STEP: f64 = 0.2;
+/// The highest model ID OpenGTA lets car mode reach.
+const LAST_CAR_MODEL: u8 = 88;
+/// OpenGTA marks a car's first door this far above the car.
+const DOOR_ELEVATION: f32 = 0.1;
+/// Like the bounding box, the door marker keeps GL's current colour.
+const DOOR_MARKER_COLOR: Color = Color::WHITE;
+/// Car records give their size in units of 1/128 of a world unit per side.
+const CAR_EXTENT_UNITS: f32 = 128.0;
 
 pub fn run(style_filename: &str) -> MainResult {
-    let (sprites, first_index, bitmap, font) = {
+    let (style, first_index, bitmap, font, messages) = {
         let mut assets = Assets::new()?;
-        let sprites = G24Parser::from_reader(assets.open(style_filename)?).parse_sprites()?;
-        if sprites.sprite_numbers.count_by_type(SpriteType::Ped) == 0 {
+        let style = G24Parser::from_reader(assets.open(style_filename)?).parse_style()?;
+        if style.sprite_numbers.count_by_type(SpriteType::Ped) == 0 {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 format!("{style_filename} contains no pedestrian sprites"),
             )
             .into());
         }
-        let index = sprites.sprite_numbers.reindex(0, SpriteType::Ped);
+        let index = style.sprite_numbers.reindex(0, SpriteType::Ped);
         let font = Font::new(&mut FontParser::from_reader(assets.open("F_MTEXT.FON")?));
-        let bitmap = SpriteCache::load_bitmap(&sprites, index)?;
-        (sprites, index, bitmap, font)
+        let bitmap = SpriteCache::load_bitmap(&style, index)?;
+        let messages = parse_fxt_reader(assets.open("ENGLISH.FXT")?);
+        (style, index, bitmap, font, messages)
     };
 
     miniquad::start(viewer_config("Spriteplayer"), move || {
@@ -60,12 +70,12 @@ pub fn run(style_filename: &str) -> MainResult {
         let quad = TexturedQuad::new(graphics.as_mut());
         let lines = Lines::new(graphics.as_mut());
         let cache = SpriteCache::new(graphics.as_mut(), first_index, &bitmap);
-        let label = FontRenderer::new(graphics.as_mut(), font, &label_text(SpriteType::Ped, 0));
-        Box::new(SpritePlayer {
+        let label = FontRenderer::new(graphics.as_mut(), font, "");
+        let mut player = SpritePlayer {
             graphics,
             quad,
             lines,
-            sprites,
+            style,
             cache,
             sprite_type: SpriteType::Ped,
             frame_offset: 0,
@@ -76,21 +86,49 @@ pub fn run(style_filename: &str) -> MainResult {
             first_frame: 0,
             last_frame: 0,
             playback: None,
+            car_mode: false,
+            car_model: 0,
+            messages,
             label,
-        })
+        };
+        player.update_label();
+        Box::new(player)
     });
     Ok(())
 }
 
-fn label_text(sprite_type: SpriteType, offset: u16) -> String {
-    format!("{} offset {offset}", sprite_type.name())
+fn vehicle_type_name(vehicle_type: u8) -> &'static str {
+    match vehicle_type {
+        0 => "bus",
+        3 => "motorcycle",
+        4 => "car",
+        8 => "train",
+        _ => "",
+    }
+}
+
+fn car_sprite_type(car: &CarInfo) -> SpriteType {
+    match car.vehicle_type {
+        0 => SpriteType::Bus,
+        3 => SpriteType::Bike,
+        8 => SpriteType::Train,
+        _ => SpriteType::Car,
+    }
+}
+
+/// What the player shows: a sprite with the box around it and, for a car,
+/// its first door.
+struct Shown {
+    index: u16,
+    extent: [f32; 3],
+    door: Option<Point>,
 }
 
 struct SpritePlayer {
     graphics: Box<dyn RenderingBackend>,
     quad: TexturedQuad,
     lines: Lines,
-    sprites: G24Sprites,
+    style: G24Style,
     cache: SpriteCache,
     sprite_type: SpriteType,
     frame_offset: u16,
@@ -101,6 +139,9 @@ struct SpritePlayer {
     first_frame: u16,
     last_frame: u16,
     playback: Option<Playback>,
+    car_mode: bool,
+    car_model: u8,
+    messages: HashMap<String, String>,
     label: FontRenderer,
 }
 
@@ -111,30 +152,98 @@ struct Playback {
 
 impl SpritePlayer {
     fn select_frame(&mut self, sprite_type: SpriteType, offset: u16) -> MainResult {
-        self.load_frame(sprite_type, offset)?;
-        self.label
-            .set_text(self.graphics.as_mut(), &label_text(sprite_type, offset));
         let category_changed = sprite_type != self.sprite_type;
         self.sprite_type = sprite_type;
         self.frame_offset = offset;
+        self.update_label();
         if category_changed && self.playback.is_some() {
             // The old frames may not exist in the new category.
-            self.play_frame(self.first_playback_frame())?;
+            self.play_frame(self.first_playback_frame())
+        } else {
+            self.load_shown()
         }
-        window::schedule_update();
-        Ok(())
     }
 
-    fn load_frame(&mut self, sprite_type: SpriteType, offset: u16) -> MainResult {
-        let index = self.sprites.sprite_numbers.reindex(offset, sprite_type);
-        self.cache
-            .load(self.graphics.as_mut(), &self.sprites, index)
+    fn select_car(&mut self, model: u8) -> MainResult {
+        self.car_model = model;
+        self.update_label();
+        if self.style.find_car_by_model(model).is_none() {
+            error!("not a model");
+        }
+        self.load_shown()
+    }
+
+    /// Loads the texture of whatever is shown now and redraws.
+    fn load_shown(&mut self) -> MainResult {
+        window::schedule_update();
+        match self.shown() {
+            Some(shown) => self
+                .cache
+                .load(self.graphics.as_mut(), &self.style, shown.index),
+            None => Ok(()),
+        }
+    }
+
+    fn update_label(&mut self) {
+        let text = if self.car_mode {
+            match self.style.find_car_by_model(self.car_model) {
+                Some(car) => {
+                    let key = format!("car{}", self.car_model);
+                    let name = self.messages.get(&key).map_or_else(
+                        || {
+                            // OpenGTA also logs the whole message table.
+                            error!("string lookup failed for key: {key}");
+                            "ERROR"
+                        },
+                        String::as_str,
+                    );
+                    format!(
+                        "{} model: {} name: {name}",
+                        vehicle_type_name(car.vehicle_type),
+                        self.car_model
+                    )
+                }
+                None => format!("not a model: {}", self.car_model),
+            }
+        } else {
+            format!("{} offset {}", self.sprite_type.name(), self.frame_offset)
+        };
+        self.label.set_text(self.graphics.as_mut(), &text);
+    }
+
+    fn shown(&self) -> Option<Shown> {
+        if !self.car_mode {
+            let index = self
+                .style
+                .sprite_numbers
+                .reindex(self.displayed_frame(), self.sprite_type);
+            return Some(Shown {
+                index,
+                extent: PED_EXTENT,
+                door: None,
+            });
+        }
+        let car = self.style.find_car_by_model(self.car_model)?;
+        Some(Shown {
+            index: self
+                .style
+                .sprite_numbers
+                .reindex(car.sprite_number, car_sprite_type(car)),
+            extent: [car.width, car.depth, car.height]
+                .map(|size| f32::from(size) / CAR_EXTENT_UNITS),
+            // OpenGTA also marks the centre of a car without doors, where
+            // its empty door record points; that dot means nothing, so skip it.
+            door: car
+                .doors
+                .first()
+                .map(|door| Point::new(f32::from(door.x), f32::from(door.y))),
+        })
     }
 
     /// The frames F5 and F6 chose that the current category has. A last frame
     /// before the first one plays the first frame alone, as in OpenGTA.
     fn playback_range(&self) -> Option<RangeInclusive<u16>> {
-        let count = self.sprites.sprite_numbers.count_by_type(self.sprite_type);
+        let count = self.style.sprite_numbers.count_by_type(self.sprite_type);
         (self.first_frame < count)
             .then(|| self.first_frame..=self.last_frame.clamp(self.first_frame, count - 1))
     }
@@ -153,12 +262,11 @@ impl SpritePlayer {
     }
 
     fn play_frame(&mut self, frame: u16) -> MainResult {
-        self.load_frame(self.sprite_type, frame)?;
         self.playback = Some(Playback {
             frame,
             last_step: date::now(),
         });
-        Ok(())
+        self.load_shown()
     }
 
     fn displayed_frame(&self) -> u16 {
@@ -192,7 +300,7 @@ impl EventHandler for SpritePlayer {
             return;
         }
         let viewport = Size { width, height };
-        let frame = self.displayed_frame();
+        let shown = self.shown();
         let graphics = self.graphics.as_mut();
         let Color {
             red,
@@ -212,37 +320,48 @@ impl EventHandler for SpritePlayer {
         };
         let depth = self.camera_height - PED_ELEVATION;
 
-        let sprite_rect = scale_at(depth).map(|scale| {
-            let index = self.sprites.sprite_numbers.reindex(frame, self.sprite_type);
-            let sprite = self.cache.get(index).expect("displayed frame is loaded");
-            let size = Size {
-                width: sprite.size.width * scale,
-                height: sprite.size.height * scale,
-            };
-            let rect = Rect::centered(size, viewport);
-            self.quad.draw(graphics, sprite.texture, viewport, rect);
-            rect
-        });
-        if self.bounding_box {
-            // The bottom rectangle lies in the sprite's plane, the top one
-            // the box's height above it.
-            let [extent_x, extent_y, extent_z] = PED_EXTENT;
-            for elevation in [0.0, extent_y] {
-                if let Some(scale) = scale_at(depth - elevation) {
-                    let pixels = 2.0 * PIXELS_PER_WORLD_UNIT * scale;
-                    let size = Size {
-                        width: extent_x * pixels,
-                        height: extent_z * pixels,
-                    };
-                    let rect = Rect::centered(size, viewport);
-                    self.lines
-                        .draw_rect(graphics, viewport, rect, BOUNDING_BOX_COLOR);
+        if let Some(shown) = shown {
+            let sprite = self.cache.get(shown.index);
+            let sprite_rect = sprite.zip(scale_at(depth)).map(|(sprite, scale)| {
+                let size = Size {
+                    width: sprite.size.width * scale,
+                    height: sprite.size.height * scale,
+                };
+                let rect = Rect::centered(size, viewport);
+                self.quad.draw(graphics, sprite.texture, viewport, rect);
+                rect
+            });
+            if let Some((door, scale)) = shown.door.zip(scale_at(depth - DOOR_ELEVATION)) {
+                // Door positions are in sprite pixels, with y growing towards
+                // the bottom of the screen.
+                let point = Point::new(
+                    viewport.width / 2.0 + door.x * scale,
+                    viewport.height / 2.0 - door.y * scale,
+                );
+                self.lines
+                    .draw_point(graphics, viewport, point, DOOR_MARKER_COLOR);
+            }
+            if self.bounding_box {
+                // The bottom rectangle lies in the sprite's plane, the top one
+                // the box's height above it.
+                let [extent_x, extent_y, extent_z] = shown.extent;
+                for elevation in [0.0, extent_y] {
+                    if let Some(scale) = scale_at(depth - elevation) {
+                        let pixels = 2.0 * PIXELS_PER_WORLD_UNIT * scale;
+                        let size = Size {
+                            width: extent_x * pixels,
+                            height: extent_z * pixels,
+                        };
+                        let rect = Rect::centered(size, viewport);
+                        self.lines
+                            .draw_rect(graphics, viewport, rect, BOUNDING_BOX_COLOR);
+                    }
                 }
             }
-        }
-        if let Some(rect) = sprite_rect.filter(|_| self.texture_border) {
-            self.lines
-                .draw_rect(graphics, viewport, rect, TEXTURE_BORDER_COLOR);
+            if let Some(rect) = sprite_rect.filter(|_| self.texture_border) {
+                self.lines
+                    .draw_rect(graphics, viewport, rect, TEXTURE_BORDER_COLOR);
+            }
         }
 
         self.label
@@ -256,7 +375,7 @@ impl EventHandler for SpritePlayer {
     }
 
     fn key_down_event(&mut self, key: KeyCode, _modifiers: KeyMods, _repeat: bool) {
-        let numbers = &self.sprites.sprite_numbers;
+        let numbers = &self.style.sprite_numbers;
         let count = numbers.count_by_type(self.sprite_type);
         let current = self.sprite_type as usize;
         let (sprite_type, offset) = match key {
@@ -281,6 +400,36 @@ impl EventHandler for SpritePlayer {
                 window::schedule_update();
                 return;
             }
+            KeyCode::F8 => {
+                self.car_mode = !self.car_mode;
+                let result = if self.car_mode {
+                    self.select_car(self.car_model)
+                } else {
+                    self.update_label();
+                    self.load_shown()
+                };
+                if let Err(error) = result {
+                    error!("{error:?}");
+                }
+                return;
+            }
+            KeyCode::Comma | KeyCode::Period if self.car_mode => {
+                let model = if key == KeyCode::Comma {
+                    self.car_model.checked_sub(1)
+                } else {
+                    self.car_model
+                        .checked_add(1)
+                        .filter(|&model| model <= LAST_CAR_MODEL)
+                };
+                if let Some(model) = model {
+                    if let Err(error) = self.select_car(model) {
+                        error!("{error:?}");
+                    }
+                }
+                return;
+            }
+            // Car remaps come with the car variants.
+            KeyCode::N | KeyCode::M if self.car_mode => return,
             KeyCode::F5 => {
                 self.first_frame = self.frame_offset;
                 info!("First frame: {}", self.first_frame);
@@ -292,13 +441,15 @@ impl EventHandler for SpritePlayer {
                 return;
             }
             KeyCode::F7 => {
-                if self.playback.take().is_none() {
+                let result = if self.playback.take().is_none() {
                     info!("Playing: {} .. {}", self.first_frame, self.last_frame);
-                    if let Err(error) = self.play_frame(self.first_playback_frame()) {
-                        error!("{error:?}");
-                    }
+                    self.play_frame(self.first_playback_frame())
+                } else {
+                    self.load_shown()
+                };
+                if let Err(error) = result {
+                    error!("{error:?}");
                 }
-                window::schedule_update();
                 return;
             }
             KeyCode::Equal | KeyCode::Minus => {
