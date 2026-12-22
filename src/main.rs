@@ -11,6 +11,8 @@ mod g24_dumper;
 mod geometry;
 mod help;
 mod line;
+#[cfg(target_os = "macos")]
+mod macos_allocator;
 mod map_info;
 mod messages;
 mod quad_buffers;
@@ -27,6 +29,10 @@ use std::path::PathBuf;
 use clap::{arg, Command};
 use env_logger::Env;
 use main_error::MainResult;
+
+#[cfg(target_os = "macos")]
+#[global_allocator]
+static ALLOCATOR: macos_allocator::Allocator = macos_allocator::Allocator;
 
 #[macro_use]
 extern crate log;
