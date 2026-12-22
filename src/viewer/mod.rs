@@ -42,6 +42,8 @@ use crate::{
 /// The cities of the game, as their map files are named.
 pub const CITIES: [&str; 3] = ["NYC", "SANB", "MIAMI"];
 const INITIAL_POSITION: Vec3 = Vec3::new(12.0, 12.0, 20.0);
+/// Above the middle of the city, high enough to see all of it, as in OpenGTA.
+const OVERVIEW_POSITION: Vec3 = Vec3::new(128.0, 230.0, 128.0);
 /// How long the first frame of a movement is taken to be, in seconds.
 const FIRST_FRAME_TIME: f64 = 1.0 / 60.0;
 /// Longer frames, in seconds, slow the camera down rather than make it jump.
@@ -225,6 +227,10 @@ impl EventHandler for Viewer {
             KeyCode::Minus => self.camera.position += Vec3::NEG_Y,
             KeyCode::X => self.set_view(View::Free),
             KeyCode::Z => self.set_view(View::TopDown),
+            KeyCode::T => {
+                self.camera.position = OVERVIEW_POSITION;
+                self.set_view(View::TopDown);
+            }
             KeyCode::W => self.camera.flight = Some(Flight::Forwards),
             KeyCode::S => self.camera.flight = Some(Flight::Backwards),
             KeyCode::F2 if !repeat => self.bounding_boxes.toggle(self.graphics.as_mut()),
