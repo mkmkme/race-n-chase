@@ -10,12 +10,14 @@ use crate::{
     sprite_cache::{scale2x, SpriteIdentifier},
 };
 
-/// Wide enough for any sprite, which are at most 255 pixels before scaling.
+/// Wide enough for any sprite, which are at most 255 pixels before scaling. The
+/// GLSL shader for colour indices knows it too.
 const WIDTH: usize = 1024;
 /// How many times larger sprites are in the atlas.
 const SCALE: usize = 2;
 /// Transparent pixels between sprites, to keep them off each other.
 const GAP: usize = 1;
+const CHANNELS: usize = 4;
 
 /// Where a sprite is in the atlas.
 #[derive(Clone, Copy, Debug)]
@@ -29,9 +31,10 @@ pub struct AtlasSprite {
 /// One picture with several sprites, so that they can be drawn together.
 pub struct SpriteAtlas {
     sprites: HashMap<SpriteIdentifier, AtlasSprite>,
-    height: usize,
-    /// RGBA pixels in top-to-bottom row order.
-    pixels: Vec<[u8; 4]>,
+    /// The width and height of the texture.
+    size: [usize; 2],
+    /// The RGBA texture in top-to-bottom row order.
+    pixels: Vec<u8>,
 }
 
 impl SpriteAtlas {
@@ -44,19 +47,22 @@ impl SpriteAtlas {
         })
     }
 
-    /// The colour indices of sprites instead of their colours: each pixel has its
-    /// index as red, green and blue. Their remaps make no difference.
+    /// The colour indices of sprites instead of their colours. Miniquad's Metal
+    /// backend has no textures with one byte per pixel, so each channel of the texture
+    /// is a pixel, from left to right. The remaps of the sprites make no difference.
     pub fn of_indices(
         style: &Style,
         ids: impl IntoIterator<Item = SpriteIdentifier>,
     ) -> Result<Self, StyleError> {
-        let indices: Palette = array::from_fn(|index| {
-            let alpha = if index == 0 { 0 } else { 255 };
-            let index = index as u8;
-            [index, index, index, alpha]
-        });
-        Self::pack(ids, |id| {
+        let indices: Palette = array::from_fn(|index| [index as u8; CHANNELS]);
+        let atlas = Self::pack(ids, |id| {
             style.sprite_bitmap_in(usize::from(id.index), &indices, id.deltas)
+        })?;
+        let [width, height] = atlas.size;
+        Ok(Self {
+            size: [width / CHANNELS, height],
+            pixels: atlas.pixels.into_iter().step_by(CHANNELS).collect(),
+            ..atlas
         })
     }
 
@@ -121,8 +127,8 @@ impl SpriteAtlas {
             .collect();
         Ok(Self {
             sprites,
-            height,
-            pixels,
+            size: [WIDTH, height],
+            pixels: pixels.into_flattened(),
         })
     }
 
@@ -130,13 +136,13 @@ impl SpriteAtlas {
         self.sprites.get(&id).copied()
     }
 
-    /// The width and height in pixels.
+    /// The width and height of the texture.
     pub fn size(&self) -> [usize; 2] {
-        [WIDTH, self.height]
+        self.size
     }
 
     pub fn pixels(&self) -> &[u8] {
-        self.pixels.as_flattened()
+        &self.pixels
     }
 }
 
