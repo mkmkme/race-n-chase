@@ -1,9 +1,21 @@
-use std::{collections::HashMap, io::Read};
+use std::{
+    collections::HashMap,
+    io::{self, Read},
+};
 
 use file_decoder::Decoder;
 use log::{debug, warn};
+use thiserror::Error;
 
 pub mod file_decoder;
+
+#[derive(Debug, Error)]
+pub enum FXTError {
+    #[error(transparent)]
+    Io(#[from] io::Error),
+    #[error("Unexpected null byte at position {0}")]
+    UnexpectedNull(usize),
+}
 
 #[derive(Debug)]
 enum FXTToken {
@@ -25,21 +37,23 @@ struct Parser<T: Decoder> {
 }
 
 /// Parses a FXT file and returns a HashMap with the keys and values.
-pub fn parse_fxt(filename: &str) -> Result<HashMap<String, String>, std::io::Error> {
-    file_decoder::FileDecoder::new(filename).map(parse_fxt_impl)
+pub fn parse_fxt(filename: &str) -> Result<HashMap<String, String>, FXTError> {
+    parse_fxt_impl(file_decoder::FileDecoder::new(filename)?)
 }
 
 /// Parses FXT data from an open reader.
-pub fn parse_fxt_reader(reader: impl Read) -> HashMap<String, String> {
+pub fn parse_fxt_reader(reader: impl Read) -> Result<HashMap<String, String>, FXTError> {
     parse_fxt_impl(file_decoder::FileDecoder::from_reader(reader))
 }
 
-fn parse_fxt_impl<T: Decoder + Iterator<Item = char>>(decoder: T) -> HashMap<String, String> {
+fn parse_fxt_impl<T: Decoder + Iterator<Item = io::Result<char>>>(
+    decoder: T,
+) -> Result<HashMap<String, String>, FXTError> {
     let mut ret = HashMap::new();
     let mut cur_key = None;
     let mut parser = Parser::new(decoder);
     loop {
-        let token = parser.parse_token();
+        let token = parser.parse_token()?;
         debug!("Got token: {:?}", token);
         match token {
             FXTToken::Key(key) => {
@@ -70,13 +84,13 @@ fn parse_fxt_impl<T: Decoder + Iterator<Item = char>>(decoder: T) -> HashMap<Str
                     ),
                     _ => {}
                 }
-                return ret;
+                return Ok(ret);
             }
         }
     }
 }
 
-impl<T: Decoder + Iterator<Item = char>> Parser<T> {
+impl<T: Decoder + Iterator<Item = io::Result<char>>> Parser<T> {
     fn new(decoder: T) -> Self {
         Parser {
             state: State::NewToken,
@@ -88,9 +102,10 @@ impl<T: Decoder + Iterator<Item = char>> Parser<T> {
         self.decoder.position()
     }
 
-    fn parse_token(&mut self) -> FXTToken {
+    fn parse_token(&mut self) -> Result<FXTToken, FXTError> {
         let mut internal = String::new();
         for c in self.decoder.by_ref() {
+            let c = c?;
             match c {
                 '[' => {
                     if self.state == State::NewToken {
@@ -102,7 +117,7 @@ impl<T: Decoder + Iterator<Item = char>> Parser<T> {
                 ']' => {
                     if self.state == State::ParsingKey {
                         self.state = State::ParsingValue;
-                        return FXTToken::Key(internal);
+                        return Ok(FXTToken::Key(internal));
                     } else {
                         internal.push(c);
                     }
@@ -110,20 +125,17 @@ impl<T: Decoder + Iterator<Item = char>> Parser<T> {
                 // Values end with null byte
                 '\u{0}' => {
                     if self.state != State::ParsingValue {
-                        panic!(
-                            "Unexpected null byte at position {}",
-                            self.decoder.position()
-                        );
+                        return Err(FXTError::UnexpectedNull(self.decoder.position()));
                     }
                     self.state = State::NewToken;
-                    return FXTToken::Value(internal);
+                    return Ok(FXTToken::Value(internal));
                 }
                 _ => {
                     internal.push(c);
                 }
             }
         }
-        FXTToken::End
+        Ok(FXTToken::End)
     }
 }
 
@@ -152,18 +164,18 @@ mod tests {
     }
 
     impl Iterator for MockDecoder {
-        type Item = char;
+        type Item = io::Result<char>;
         fn next(&mut self) -> Option<Self::Item> {
             let pos = self.0;
             self.0 += 1;
-            CONST_STR.chars().nth(pos)
+            CONST_STR.chars().nth(pos).map(Ok)
         }
     }
 
     #[test]
     fn mock_works() {
         let decoder = MockDecoder::new();
-        let first_six: String = decoder.take(6).collect();
+        let first_six: String = decoder.take(6).collect::<io::Result<_>>().unwrap();
         assert_eq!(first_six, "[1001]");
     }
 
@@ -171,7 +183,7 @@ mod tests {
     fn parsing_works() {
         env_logger::Builder::from_env(Env::default().default_filter_or("debug")).init();
         let decoder = MockDecoder::new();
-        let map = parse_fxt_impl(decoder);
+        let map = parse_fxt_impl(decoder).unwrap();
         assert_eq!(map.get("1001").unwrap(), "Hello, world!");
         assert_eq!(map.get("1002").unwrap(), "Yes, it works!");
         assert_eq!(map.get("1003").unwrap(), "One-word");
@@ -197,7 +209,9 @@ mod tests {
     #[test]
     fn decoder_undoes_the_header_shift() {
         // 0x5b ('[') + 1 + 0x63, and 0x31 ('1') + 1 + (0x63 << 1), mod 256.
-        let decoded: String = file_decoder::FileDecoder::from_reader(&[0xbf, 0xf8][..]).collect();
+        let decoded: String = file_decoder::FileDecoder::from_reader(&[0xbf, 0xf8][..])
+            .collect::<io::Result<_>>()
+            .unwrap();
         assert_eq!(decoded, "[1");
     }
 
@@ -205,7 +219,9 @@ mod tests {
     fn decoder_shifts_later_bytes_by_one() {
         let mut bytes = encode("[1001]He");
         bytes.extend_from_slice(b"mmp");
-        let decoded: String = file_decoder::FileDecoder::from_reader(&bytes[..]).collect();
+        let decoded: String = file_decoder::FileDecoder::from_reader(&bytes[..])
+            .collect::<io::Result<_>>()
+            .unwrap();
         assert_eq!(decoded, "[1001]Hello");
     }
 
@@ -213,15 +229,28 @@ mod tests {
     fn decoder_reads_accented_letters() {
         // The first letter spans the end of the header shift.
         let bytes = encode("[1001]aéÄß s\u{9c}ur");
-        let decoded: String = file_decoder::FileDecoder::from_reader(&bytes[..]).collect();
+        let decoded: String = file_decoder::FileDecoder::from_reader(&bytes[..])
+            .collect::<io::Result<_>>()
+            .unwrap();
         assert_eq!(decoded, "[1001]aéÄß sœur");
     }
 
     #[test]
     fn parse_fxt_reader_reads_encoded_messages() {
-        let map = parse_fxt_reader(&encode("[car0]Beast GTS\0[car1]Bug\0")[..]);
+        let map = parse_fxt_reader(&encode("[car0]Beast GTS\0[car1]Bug\0")[..]).unwrap();
         assert_eq!(map.len(), 2);
         assert_eq!(map["car0"], "Beast GTS");
         assert_eq!(map["car1"], "Bug");
+    }
+
+    #[test]
+    fn parse_fxt_reader_rejects_a_misplaced_null() {
+        // Where a key should start, and in the middle of one.
+        for (text, position) in [("\0[1]a\0", 1), ("[1]a\0[2\0", 8)] {
+            assert!(matches!(
+                parse_fxt_reader(&encode(text)[..]),
+                Err(FXTError::UnexpectedNull(at)) if at == position
+            ));
+        }
     }
 }

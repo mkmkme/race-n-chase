@@ -9,7 +9,7 @@ use crate::assets::Assets;
 struct KeyNotFound(String);
 
 pub fn run(filename: &str, key: Option<&str>) -> MainResult {
-    let map = parse_fxt_reader(Assets::new()?.open(filename)?);
+    let map = parse_fxt_reader(Assets::new()?.open(filename)?)?;
     if let Some(key) = key {
         let value = map.get(key).ok_or_else(|| KeyNotFound(key.to_string()))?;
         println!("{key} = {value:?}");

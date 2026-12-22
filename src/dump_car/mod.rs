@@ -11,7 +11,7 @@ use crate::assets::Assets;
 pub fn run(style_filename: &str) -> MainResult {
     let mut assets = Assets::new()?;
     let style = parse_style(assets.open(style_filename)?)?;
-    let messages = parse_fxt_reader(assets.open("ENGLISH.FXT")?);
+    let messages = parse_fxt_reader(assets.open("ENGLISH.FXT")?)?;
 
     let mut out = io::stdout().lock();
     for (position, car) in style.cars.iter().enumerate() {

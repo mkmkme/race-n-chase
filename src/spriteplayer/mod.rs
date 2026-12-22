@@ -65,7 +65,7 @@ pub fn run(style_filename: &str) -> MainResult {
         }
         info!("loading message db from {MESSAGES_FILENAME}");
         info!("Trying to load file {MESSAGES_FILENAME}");
-        let messages = parse_fxt_reader(assets.open(MESSAGES_FILENAME)?);
+        let messages = parse_fxt_reader(assets.open(MESSAGES_FILENAME)?)?;
         let font = Font::new(&mut FontParser::from_reader(assets.open("F_MTEXT.FON")?))?;
         let sprite = SpriteIdentifier::base(style.sprite_numbers.reindex(0, SpriteType::Ped));
         let bitmap = SpriteCache::load_bitmap(&style, sprite)?;
