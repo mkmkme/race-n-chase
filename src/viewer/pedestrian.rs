@@ -85,6 +85,8 @@ pub struct Pedestrian {
     turn: Option<Turn>,
     /// Whether they run when they go forwards. Nobody runs backwards.
     runs: bool,
+    /// Which of the outfits in [`PedestrianSprites`] they wear.
+    pub outfit: usize,
     /// For how many seconds they have walked or run without standing still. Walking
     /// backwards takes time off again.
     walked: f32,
@@ -94,13 +96,14 @@ pub struct Pedestrian {
 
 impl Pedestrian {
     /// Stands on the ground below `position`.
-    pub fn below(position: Vec3, map: &Map) -> Self {
+    pub fn below(position: Vec3, map: &Map, outfit: usize) -> Self {
         Self {
             position: position.with_y(standing_height(position, map)),
             rotation: 0.0,
             walk: None,
             turn: None,
             runs: false,
+            outfit,
             walked: 0.0,
             fall_speed: None,
         }
@@ -188,7 +191,7 @@ impl Pedestrian {
         )
     }
 
-    /// Which of the [`PedestrianSprites`] shows what they do.
+    /// Which sprite of an outfit shows what they do.
     pub fn sprite(&self) -> usize {
         if self.walk.is_none() {
             return 0;
@@ -219,22 +222,32 @@ fn standing_height(position: Vec3, map: &Map) -> f32 {
 /// How pedestrians look.
 pub struct PedestrianSprites {
     pub atlas: SpriteAtlas,
-    /// Standing first, then walking, then running.
-    pub sprites: Vec<AtlasSprite>,
+    /// The sprites of each outfit: standing first, then walking, then running.
+    pub outfits: Vec<Vec<AtlasSprite>>,
 }
 
 impl PedestrianSprites {
     pub fn new(style: &Style) -> Result<Self, StyleError> {
-        let ids: Vec<_> = iter::once(STANDING)
+        let base_ids: Vec<_> = iter::once(STANDING)
             .chain(WALKING)
             .chain(RUNNING)
             .map(|number| {
                 SpriteIdentifier::base(style.sprite_numbers.reindex(number, SpriteType::Ped))
             })
             .collect();
-        let atlas = SpriteAtlas::new(style, ids.iter().copied())?;
-        let sprites = ids.iter().filter_map(|&id| atlas.get(id)).collect();
-        Ok(Self { atlas, sprites })
+        let dressed = |remap| {
+            base_ids.iter().map(move |&id| SpriteIdentifier {
+                remap: Some(remap),
+                ..id
+            })
+        };
+        let atlas = SpriteAtlas::new(style, style.clothes.iter().copied().flat_map(dressed))?;
+        let outfits = style
+            .clothes
+            .iter()
+            .map(|&remap| dressed(remap).filter_map(|id| atlas.get(id)).collect())
+            .collect();
+        Ok(Self { atlas, outfits })
     }
 
     /// A quad of one pixel around the origin, to draw any of the sprites with.

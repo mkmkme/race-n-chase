@@ -1,6 +1,7 @@
 use std::{
     array,
     io::{self, BufReader, Read},
+    ops::Range,
 };
 
 use log::info;
@@ -15,6 +16,8 @@ pub(crate) const GRY_VERSION: u32 = 325;
 const COLOR_COUNT: usize = 256;
 const PALETTE_SIZE: usize = COLOR_COUNT * 3;
 const REMAP_TABLES_SIZE: usize = COLOR_COUNT * COLOR_COUNT;
+/// The remaps for pedestrians that OpenGTA uses.
+const CLOTHES: Range<u16> = 131..187;
 const TILE_SIZE: u32 = 4096;
 const TILE_PAGE_SIZE: u64 = 65536;
 
@@ -137,6 +140,7 @@ impl<R: Read> GryParser<R> {
             sprite_numbers,
             cars,
             objects,
+            clothes: CLOTHES.collect(),
             animations,
             tiles,
             sprite_info,

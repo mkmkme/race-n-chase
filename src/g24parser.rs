@@ -17,6 +17,9 @@ pub(crate) const G24_VERSION: u32 = 336;
 const CLUT_PAGE_SIZE: usize = 65536;
 const CLUTS_PER_PAGE: usize = 64;
 
+/// How many remaps for pedestrians OpenGTA uses, of the 64 in the styles.
+const CLOTHES_COUNT: usize = 56;
+
 pub struct G24Parser<R = File>(BufReader<R>);
 
 pub struct G24Header {
@@ -64,7 +67,7 @@ impl G24Colors {
 
 impl StyleColors for G24Colors {
     fn sprite_colors(&self, clut: u16, remap: Option<u16>) -> Option<[[u8; 3]; 256]> {
-        // The car remaps follow the sprites' own palettes.
+        // The remaps follow the sprites' own palettes.
         self.palette(
             self.tile_clut_count
                 + remap.map_or(usize::from(clut), |remap| {
@@ -228,6 +231,11 @@ impl<R: Read> G24Parser<R> {
             let first_remap = car * usize::from(REMAPS_PER_CAR);
             std::array::from_fn(|remap| (first_remap + remap) as u16)
         })?;
+        // The remaps of the pedestrians follow those of the cars.
+        let first_clothes = cars.len() * usize::from(REMAPS_PER_CAR);
+        let clothes = (first_clothes..first_clothes + CLOTHES_COUNT)
+            .map(|remap| remap as u16)
+            .collect();
         let sprite_info = read_sprite_info(&mut self.0, header.sprite_info_size, sprite_place)?;
         let sprite_graphics = read_section(&mut self.0, u64::from(header.sprite_graphics_size))?;
         let sprite_numbers = read_sprite_numbers(&mut self.0)?;
@@ -236,6 +244,7 @@ impl<R: Read> G24Parser<R> {
             sprite_numbers,
             cars,
             objects,
+            clothes,
             animations,
             tiles,
             sprite_info,

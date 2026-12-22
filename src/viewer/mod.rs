@@ -1,3 +1,5 @@
+use std::hash::{BuildHasher, RandomState};
+
 use glam::Vec3;
 use main_error::MainResult;
 use miniquad::{
@@ -92,7 +94,7 @@ pub fn run(city: &str) -> MainResult {
             city,
             objects,
             pedestrian_painter,
-            pedestrian_sprites: assets.pedestrian_sprites.sprites,
+            outfits: assets.pedestrian_sprites.outfits,
             pedestrian: None,
             view_before_pedestrian: View::TopDown,
             outline_painter,
@@ -115,14 +117,22 @@ pub fn run(city: &str) -> MainResult {
     Ok(())
 }
 
+/// A random number from 0 to below `end`, or 0 if there is none.
+fn random_below(end: usize) -> usize {
+    // The standard library has no random numbers, but each of these has random
+    // keys, so that it hashes the same value differently.
+    let number = RandomState::new().hash_one(());
+    number.checked_rem(end as u64).unwrap_or(0) as usize
+}
+
 struct Viewer {
     graphics: Box<dyn RenderingBackend>,
     city_name: String,
     city: City,
     objects: Objects,
     pedestrian_painter: Objects,
-    /// What [`Pedestrian::sprite`] chooses from.
-    pedestrian_sprites: Vec<AtlasSprite>,
+    /// The sprites of each, from which [`Pedestrian::sprite`] chooses.
+    outfits: Vec<Vec<AtlasSprite>>,
     /// The camera looks down on them, if there is one.
     pedestrian: Option<Pedestrian>,
     /// What to return to when the pedestrian is removed.
@@ -167,9 +177,10 @@ impl Viewer {
         }
     }
 
-    /// Put the pedestrian on the ground below the camera.
+    /// Put a pedestrian in random clothes on the ground below the camera.
     fn place_pedestrian(&mut self) {
-        let pedestrian = Pedestrian::below(self.camera.position, &self.map);
+        let outfit = random_below(self.outfits.len());
+        let pedestrian = Pedestrian::below(self.camera.position, &self.map, outfit);
         self.camera.position = pedestrian.position + Vec3::Y * HEIGHT_ABOVE_PEDESTRIAN;
         self.set_view(View::TopDown);
         self.pedestrian = Some(pedestrian);
@@ -232,7 +243,11 @@ impl Viewer {
         self.city.draw(graphics, view_projection);
         self.objects.draw(graphics, view_projection, WHOLE_ATLAS);
         if let Some(pedestrian) = &self.pedestrian {
-            if let Some(sprite) = self.pedestrian_sprites.get(pedestrian.sprite()) {
+            let sprite = self
+                .outfits
+                .get(pedestrian.outfit)
+                .and_then(|sprites| sprites.get(pedestrian.sprite()));
+            if let Some(sprite) = sprite {
                 self.pedestrian_painter.draw(
                     graphics,
                     view_projection * pedestrian.transform(sprite.size),

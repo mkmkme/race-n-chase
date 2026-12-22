@@ -349,6 +349,8 @@ pub struct Style {
     pub sprite_numbers: SpriteNumbers,
     pub cars: Vec<CarInfo>,
     pub objects: Vec<ObjectInfo>,
+    /// The remaps that give pedestrians other clothes.
+    pub clothes: Vec<u16>,
     pub animations: Vec<TileAnimation>,
     pub(crate) tiles: Tiles,
     pub(crate) sprite_info: Vec<SpriteInfo>,
@@ -390,7 +392,7 @@ impl Style {
     }
 
     /// Decode a sprite with `deltas` drawn over it, skipping those it lacks.
-    /// `remap`, one of a car's remaps, changes its colours.
+    /// `remap`, one of a car's remaps or of the clothes, changes its colours.
     pub fn sprite_bitmap(
         &self,
         id: usize,
@@ -978,6 +980,7 @@ mod tests {
             sprite_numbers: SpriteNumbers([0; SPRITE_TYPE_COUNT]),
             cars: Vec::new(),
             objects: Vec::new(),
+            clothes: Vec::new(),
             animations: Vec::new(),
             tiles: Tiles::new([0; 3], Vec::new()),
             sprite_info: vec![SpriteInfo {
