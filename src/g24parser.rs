@@ -691,4 +691,147 @@ mod tests {
             Err(G24ParserError::Io(error)) if error.kind() == io::ErrorKind::UnexpectedEof
         ));
     }
+
+    /// A sprite info record with `deltas` given as `(size, offset)`.
+    fn sprite_record(width: u8, height: u8, size: u16, deltas: &[(u16, u32)]) -> Vec<u8> {
+        let mut record = vec![width, height, deltas.len() as u8, 0];
+        record.extend_from_slice(&size.to_le_bytes());
+        record.extend_from_slice(&3u16.to_le_bytes()); // clut
+        record.extend_from_slice(&[5, 6]); // x and y offsets
+        record.extend_from_slice(&1u16.to_le_bytes()); // page
+        for &(size, offset) in deltas {
+            record.extend_from_slice(&size.to_le_bytes());
+            record.extend_from_slice(&offset.to_le_bytes());
+        }
+        record
+    }
+
+    fn read_sprite_info(section: &[u8]) -> Result<Vec<SpriteInfo>, G24ParserError> {
+        G24Parser::from_reader(section).read_sprite_info(section.len() as u32)
+    }
+
+    #[test]
+    fn sprite_info_reads_records_and_deltas() {
+        let mut section = sprite_record(2, 3, 6, &[(10, 100), (20, 200)]);
+        section.extend(sprite_record(4, 1, 4, &[]));
+        let sprites = read_sprite_info(&section).unwrap();
+
+        assert_eq!(sprites.len(), 2);
+        let sprite = &sprites[0];
+        assert_eq!((sprite.width, sprite.height, sprite.size), (2, 3, 6));
+        assert_eq!((sprite.clut, sprite.page), (3, 1));
+        assert_eq!((sprite.x_offset, sprite.y_offset), (5, 6));
+        let deltas: Vec<_> = sprite
+            .deltas
+            .iter()
+            .map(|delta| (delta.size, delta.offset))
+            .collect();
+        assert_eq!(deltas, [(10, 100), (20, 200)]);
+        assert!(sprites[1].deltas.is_empty());
+    }
+
+    #[test]
+    fn sprite_info_rejects_a_size_that_does_not_match() {
+        let section = sprite_record(2, 3, 7, &[]);
+        assert!(matches!(
+            read_sprite_info(&section),
+            Err(G24ParserError::InvalidSpriteSize {
+                width: 2,
+                height: 3,
+                size: 7
+            })
+        ));
+    }
+
+    #[test]
+    fn sprite_info_rejects_more_than_32_deltas() {
+        let section = sprite_record(1, 1, 1, &[(0, 0); 33]);
+        assert!(matches!(
+            read_sprite_info(&section),
+            Err(G24ParserError::InvalidDeltaCount(33))
+        ));
+    }
+
+    const BLUE: u8 = 10;
+    const GREEN: u8 = 20;
+    const RED: u8 = 30;
+
+    /// A style whose only sprite is two pixels wide at (1, 2) on page 0,
+    /// with colour indices 0 and 5. Its clut follows one tile clut, and the
+    /// palette index sends it to palette 65, the second one on clut page 1.
+    fn style_with_sprite() -> G24Style {
+        let mut sprite_graphics = vec![0; SPRITE_PAGE_SIDE * SPRITE_PAGE_SIDE];
+        sprite_graphics[2 * SPRITE_PAGE_SIDE + 1..][..2].copy_from_slice(&[0, 5]);
+        let mut clut = vec![0; 2 * CLUT_PAGE_SIZE];
+        // Each colour index takes one row of 64 palettes, stored as BGRA.
+        let color = CLUT_PAGE_SIZE + 5 * CLUTS_PER_PAGE * 4 + 4;
+        clut[color..color + 3].copy_from_slice(&[BLUE, GREEN, RED]);
+        G24Style {
+            sprite_numbers: SpriteNumbers([0; SPRITE_TYPE_COUNT]),
+            cars: Vec::new(),
+            sprite_info: vec![SpriteInfo {
+                width: 2,
+                height: 1,
+                size: 2,
+                clut: 0,
+                x_offset: 1,
+                y_offset: 2,
+                page: 0,
+                deltas: Vec::new(),
+            }],
+            sprite_graphics,
+            clut,
+            palette_indices: vec![0, 65],
+            tile_clut_count: 1,
+        }
+    }
+
+    #[test]
+    fn sprite_bitmap_looks_up_colours_and_makes_index_zero_transparent() {
+        let bitmap = style_with_sprite().sprite_bitmap(0).unwrap();
+        assert_eq!((bitmap.width, bitmap.height), (2, 1));
+        assert_eq!(bitmap.pixels, [0, 0, 0, 0, RED, GREEN, BLUE, 255]);
+    }
+
+    #[test]
+    fn sprite_bitmap_rejects_a_missing_sprite() {
+        assert!(matches!(
+            style_with_sprite().sprite_bitmap(1),
+            Err(G24ParserError::InvalidSpriteIndex(1))
+        ));
+    }
+
+    #[test]
+    fn sprite_bitmap_rejects_a_sprite_outside_its_page() {
+        let mut style = style_with_sprite();
+        style.sprite_info[0].x_offset = 255;
+        assert!(matches!(
+            style.sprite_bitmap(0),
+            Err(G24ParserError::InvalidSpritePage(0))
+        ));
+
+        let mut style = style_with_sprite();
+        style.sprite_info[0].page = 1;
+        assert!(matches!(
+            style.sprite_bitmap(0),
+            Err(G24ParserError::InvalidSpritePage(0))
+        ));
+    }
+
+    #[test]
+    fn sprite_bitmap_rejects_a_missing_palette() {
+        let mut style = style_with_sprite();
+        style.sprite_info[0].clut = 1;
+        assert!(matches!(
+            style.sprite_bitmap(0),
+            Err(G24ParserError::InvalidSpritePalette(0))
+        ));
+
+        let mut style = style_with_sprite();
+        style.palette_indices[1] = 128;
+        assert!(matches!(
+            style.sprite_bitmap(0),
+            Err(G24ParserError::InvalidSpritePalette(0))
+        ));
+    }
 }
