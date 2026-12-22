@@ -18,8 +18,8 @@ use crate::{
 const SHADER: Shader = Shader {
     name: "sprite",
     glsl_vertex: include_str!("shaders/objects.vert"),
-    glsl_fragment: include_str!("shaders/pedestrians.frag"),
-    metal: include_str!("shaders/pedestrians.metal"),
+    glsl_fragment: include_str!("shaders/sprites.frag"),
+    metal: include_str!("shaders/sprites.metal"),
     textures: &["atlas", "palettes"],
 };
 
