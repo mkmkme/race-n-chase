@@ -11,9 +11,12 @@ use super::{
     obstacles,
     parked_car::ParkedCar,
     quad_mesh::{flat_quad, Quad},
-    sprite_atlas::SpriteAtlas,
+    sprite_atlas::{AtlasSprite, SpriteAtlas},
 };
-use crate::sprite_cache::SpriteIdentifier;
+use crate::{
+    geometry::{Rect, Size},
+    sprite_cache::SpriteIdentifier,
+};
 
 /// The pedestrian sprite of someone who stands still.
 const STANDING: u16 = 98;
@@ -175,9 +178,14 @@ impl Pedestrian {
         }
     }
 
-    /// Moves the sprite to where the pedestrian is.
-    pub fn transform(&self) -> Mat4 {
-        Mat4::from_rotation_translation(Quat::from_rotation_y(self.rotation), self.position)
+    /// Turns [`PedestrianSprites::pixel`] into a sprite of `size` pixels where the
+    /// pedestrian is.
+    pub fn transform(&self, size: Size) -> Mat4 {
+        Mat4::from_scale_rotation_translation(
+            Vec3::new(size.width, 1.0, size.height),
+            Quat::from_rotation_y(self.rotation),
+            self.position,
+        )
     }
 
     /// Which of the [`PedestrianSprites`] shows what they do.
@@ -211,8 +219,8 @@ fn standing_height(position: Vec3, map: &Map) -> f32 {
 /// How pedestrians look.
 pub struct PedestrianSprites {
     pub atlas: SpriteAtlas,
-    /// Around the origin: standing first, then walking, then running.
-    pub sprites: Vec<Quad>,
+    /// Standing first, then walking, then running.
+    pub sprites: Vec<AtlasSprite>,
 }
 
 impl PedestrianSprites {
@@ -225,11 +233,21 @@ impl PedestrianSprites {
             })
             .collect();
         let atlas = SpriteAtlas::new(style, ids.iter().copied())?;
-        let sprites = ids
-            .iter()
-            .filter_map(|&id| atlas.get(id))
-            .map(|sprite| flat_quad(Vec3::ZERO, Quat::IDENTITY, sprite.size, sprite.area))
-            .collect();
+        let sprites = ids.iter().filter_map(|&id| atlas.get(id)).collect();
         Ok(Self { atlas, sprites })
+    }
+
+    /// A quad of one pixel around the origin, to draw any of the sprites with.
+    pub fn pixel() -> Quad {
+        let size = Size {
+            width: 1.0,
+            height: 1.0,
+        };
+        flat_quad(
+            Vec3::ZERO,
+            Quat::IDENTITY,
+            size,
+            Rect::new(0.0, 0.0, 1.0, 1.0),
+        )
     }
 }

@@ -6,43 +6,45 @@ use super::{
     sprite_atlas::SpriteAtlas,
 };
 use crate::{
+    geometry::Rect,
     shader_pipeline::{Shader, ShaderPipeline, Uniforms},
     texture::new_sharp_texture,
 };
 
 const SHADER: Shader = Shader {
     name: "object",
-    glsl_vertex: QuadMesh::GLSL_VERTEX,
+    glsl_vertex: include_str!("shaders/objects.vert"),
     glsl_fragment: include_str!("shaders/objects.frag"),
     metal: include_str!("shaders/objects.metal"),
     textures: &["atlas"],
 };
 
+/// For sprites whose texture coordinates are those of the atlas.
+pub const WHOLE_ATLAS: Rect = Rect::new(0.0, 0.0, 1.0, 1.0);
+
 #[repr(C)]
 struct ObjectUniforms {
     view_projection: [f32; 16],
+    /// The left and top edge, the width and the height.
+    atlas_area: [f32; 4],
 }
 
 impl Uniforms for ObjectUniforms {
-    const FIELDS: &'static [(&'static str, UniformType)] =
-        &[("view_projection", UniformType::Mat4)];
+    const FIELDS: &'static [(&'static str, UniformType)] = &[
+        ("view_projection", UniformType::Mat4),
+        ("atlas_area", UniformType::Float4),
+    ];
 }
 
 /// Draws the sprites of objects, which lie flat above the ground.
 pub struct Objects {
     pipeline: ShaderPipeline<ObjectUniforms>,
     atlas: TextureId,
-    groups: Vec<QuadMesh>,
+    sprites: QuadMesh,
 }
 
 impl Objects {
-    /// Takes the sprites in groups, each of which is drawn on its own. Miniquad
-    /// cannot draw a part of a mesh on Metal.
-    pub fn new<'a>(
-        graphics: &mut dyn RenderingBackend,
-        atlas: &SpriteAtlas,
-        groups: impl IntoIterator<Item = &'a [Quad]>,
-    ) -> Self {
+    pub fn new(graphics: &mut dyn RenderingBackend, atlas: &SpriteAtlas, sprites: &[Quad]) -> Self {
         let pipeline = ShaderPipeline::new(
             graphics,
             &SHADER,
@@ -59,36 +61,39 @@ impl Objects {
         );
 
         let atlas = new_sharp_texture(graphics, atlas.size(), atlas.pixels());
-        let groups = groups
-            .into_iter()
-            .map(|sprites| QuadMesh::new(graphics, sprites))
-            .collect();
         Self {
             pipeline,
             atlas,
-            groups,
+            sprites: QuadMesh::new(graphics, sprites),
         }
     }
 
-    /// Draw the group with number `group`, counted from 0.
-    pub fn draw(&self, graphics: &mut dyn RenderingBackend, view_projection: Mat4, group: usize) {
-        let Some(sprites) = self.groups.get(group) else {
-            return;
-        };
+    /// `atlas_area` is the part of the atlas that the texture coordinates of the
+    /// sprites cover.
+    pub fn draw(
+        &self,
+        graphics: &mut dyn RenderingBackend,
+        view_projection: Mat4,
+        atlas_area: Rect,
+    ) {
         self.pipeline.apply(graphics);
         self.pipeline.set_uniforms(
             graphics,
             &ObjectUniforms {
                 view_projection: view_projection.to_cols_array(),
+                atlas_area: [
+                    atlas_area.x,
+                    atlas_area.y,
+                    atlas_area.width,
+                    atlas_area.height,
+                ],
             },
         );
-        sprites.draw(graphics, &[self.atlas]);
+        self.sprites.draw(graphics, &[self.atlas]);
     }
 
     pub fn delete(&self, graphics: &mut dyn RenderingBackend) {
-        for sprites in &self.groups {
-            sprites.delete(graphics);
-        }
+        self.sprites.delete(graphics);
         graphics.delete_texture(self.atlas);
         self.pipeline.delete(graphics);
     }

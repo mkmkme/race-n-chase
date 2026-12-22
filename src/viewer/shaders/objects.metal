@@ -8,6 +8,7 @@ struct Vertex {
 
 struct Uniforms {
     float4x4 view_projection;
+    float4 atlas_area;
 };
 
 struct Varyings {
@@ -16,7 +17,8 @@ struct Varyings {
 };
 
 vertex Varyings vertexShader(Vertex input [[stage_in]], constant Uniforms& u [[buffer(0)]]) {
-    return {u.view_projection * float4(input.position, 1.0), input.uv};
+    float2 uv = u.atlas_area.xy + input.uv * u.atlas_area.zw;
+    return {u.view_projection * float4(input.position, 1.0), uv};
 }
 
 fragment float4 fragmentShader(Varyings input [[stage_in]],

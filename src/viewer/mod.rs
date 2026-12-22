@@ -31,11 +31,12 @@ use self::{
     city::City,
     city_assets::CityAssets,
     hud::Hud,
-    objects::Objects,
+    objects::{Objects, WHOLE_ATLAS},
     overlay::{Overlay, OverlayPainter, ARROWS, OUTLINES},
     parked_car::ParkedCar,
-    pedestrian::Pedestrian,
+    pedestrian::{Pedestrian, PedestrianSprites},
     placed_objects::PlacedObjects,
+    sprite_atlas::AtlasSprite,
     tile_animations::TileAnimations,
 };
 use crate::{
@@ -69,12 +70,12 @@ pub fn run(city: &str) -> MainResult {
         let objects = Objects::new(
             graphics.as_mut(),
             &assets.placed_objects.atlas,
-            [assets.placed_objects.sprites.as_slice()],
+            &assets.placed_objects.sprites,
         );
-        let pedestrian_sprites = Objects::new(
+        let pedestrian_painter = Objects::new(
             graphics.as_mut(),
             &assets.pedestrian_sprites.atlas,
-            assets.pedestrian_sprites.sprites.chunks(1),
+            &[PedestrianSprites::pixel()],
         );
         let outline_painter = OverlayPainter::new(graphics.as_mut(), &OUTLINES);
         let arrow_painter = OverlayPainter::new(graphics.as_mut(), &ARROWS);
@@ -90,7 +91,8 @@ pub fn run(city: &str) -> MainResult {
             city_name,
             city,
             objects,
-            pedestrian_sprites,
+            pedestrian_painter,
+            pedestrian_sprites: assets.pedestrian_sprites.sprites,
             pedestrian: None,
             view_before_pedestrian: View::TopDown,
             outline_painter,
@@ -118,7 +120,9 @@ struct Viewer {
     city_name: String,
     city: City,
     objects: Objects,
-    pedestrian_sprites: Objects,
+    pedestrian_painter: Objects,
+    /// What [`Pedestrian::sprite`] chooses from.
+    pedestrian_sprites: Vec<AtlasSprite>,
     /// The camera looks down on them, if there is one.
     pedestrian: Option<Pedestrian>,
     /// What to return to when the pedestrian is removed.
@@ -226,13 +230,15 @@ impl Viewer {
         let graphics = self.graphics.as_mut();
         let view_projection = self.camera.view_projection(viewport, backend);
         self.city.draw(graphics, view_projection);
-        self.objects.draw(graphics, view_projection, 0);
+        self.objects.draw(graphics, view_projection, WHOLE_ATLAS);
         if let Some(pedestrian) = &self.pedestrian {
-            self.pedestrian_sprites.draw(
-                graphics,
-                view_projection * pedestrian.transform(),
-                pedestrian.sprite(),
-            );
+            if let Some(sprite) = self.pedestrian_sprites.get(pedestrian.sprite()) {
+                self.pedestrian_painter.draw(
+                    graphics,
+                    view_projection * pedestrian.transform(sprite.size),
+                    sprite.area,
+                );
+            }
         }
         self.arrow_painter
             .draw(graphics, view_projection, &self.road_arrows);
@@ -391,7 +397,7 @@ impl Drop for Viewer {
     fn drop(&mut self) {
         self.city.delete(self.graphics.as_mut());
         self.objects.delete(self.graphics.as_mut());
-        self.pedestrian_sprites.delete(self.graphics.as_mut());
+        self.pedestrian_painter.delete(self.graphics.as_mut());
         self.bounding_boxes.delete(self.graphics.as_mut());
         self.texture_borders.delete(self.graphics.as_mut());
         self.road_arrows.delete(self.graphics.as_mut());
