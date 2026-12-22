@@ -34,10 +34,6 @@ const FAR_PLANE: f32 = 250.0;
 const PIXELS_PER_WORLD_UNIT: f32 = 64.0;
 /// OpenGTA's pedestrian box: `OBox` halves the `{0.5, 0.5, 0.5}` it is given.
 const PED_EXTENT: [f32; 3] = [0.25, 0.25, 0.25];
-const TEXTURE_BORDER_COLOR: Color = Color::from_rgb8(202, 31, 123);
-/// OpenGTA sets no colour for the bounding box, so it keeps GL's current
-/// colour, which the texture border resets to white after every use.
-const BOUNDING_BOX_COLOR: Color = Color::WHITE;
 /// OpenGTA translates to (10, 10) before drawing the label.
 const LABEL_POSITION: Point = Point::new(10.0, 10.0);
 /// Seconds between frames while playing, as in OpenGTA.
@@ -382,13 +378,13 @@ impl EventHandler for SpritePlayer {
                         };
                         let rect = Rect::centered(size, viewport);
                         self.lines
-                            .draw_rect(graphics, viewport, rect, BOUNDING_BOX_COLOR);
+                            .draw_rect(graphics, viewport, rect, Color::BOUNDING_BOX);
                     }
                 }
             }
             if let Some(rect) = sprite_rect.filter(|_| self.texture_border) {
                 self.lines
-                    .draw_rect(graphics, viewport, rect, TEXTURE_BORDER_COLOR);
+                    .draw_rect(graphics, viewport, rect, Color::TEXTURE_BORDER);
             }
         }
 

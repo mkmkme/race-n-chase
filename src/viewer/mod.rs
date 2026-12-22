@@ -10,6 +10,7 @@ mod camera;
 mod city;
 mod city_mesh;
 mod objects;
+mod outlines;
 mod placed_objects;
 mod quad_mesh;
 mod sprite_atlas;
@@ -20,12 +21,14 @@ use self::{
     camera::{Camera, Flight, View},
     city::City,
     objects::Objects,
+    outlines::{OutlinePainter, Outlines},
     placed_objects::PlacedObjects,
     tile_animations::TileAnimations,
     tile_atlas::TileAtlas,
 };
 use crate::{
     assets::Assets,
+    color::Color,
     window::{viewer_config, viewport, ResizeRedraw},
 };
 
@@ -57,10 +60,19 @@ pub fn run(city: &str) -> MainResult {
         let mut graphics = window::new_rendering_backend();
         let city = City::new(graphics.as_mut(), &atlas, &pieces);
         let objects = Objects::new(graphics.as_mut(), &placed_objects);
+        let outline_painter = OutlinePainter::new(graphics.as_mut());
+        let PlacedObjects {
+            sprite_borders,
+            bounding_boxes,
+            ..
+        } = placed_objects;
         Box::new(Viewer {
             graphics,
             city,
             objects,
+            outline_painter,
+            bounding_boxes: Outlines::hidden(bounding_boxes, Color::BOUNDING_BOX),
+            texture_borders: Outlines::hidden(sprite_borders, Color::TEXTURE_BORDER),
             animations,
             started: date::now(),
             map,
@@ -76,6 +88,9 @@ struct Viewer {
     graphics: Box<dyn RenderingBackend>,
     city: City,
     objects: Objects,
+    outline_painter: OutlinePainter,
+    bounding_boxes: Outlines,
+    texture_borders: Outlines,
     animations: TileAnimations,
     started: f64,
     map: Map,
@@ -127,6 +142,10 @@ impl EventHandler for Viewer {
         graphics.begin_default_pass(PassAction::clear_color(0.0, 0.0, 0.0, 1.0));
         self.city.draw(graphics, view_projection);
         self.objects.draw(graphics, view_projection);
+        for outlines in [&self.bounding_boxes, &self.texture_borders] {
+            self.outline_painter
+                .draw(graphics, view_projection, outlines);
+        }
         graphics.end_render_pass();
         graphics.commit_frame();
         self.resize_redraw.frame_drawn();
@@ -152,6 +171,8 @@ impl EventHandler for Viewer {
             KeyCode::Z => self.set_view(View::TopDown),
             KeyCode::W => self.camera.flight = Some(Flight::Forwards),
             KeyCode::S => self.camera.flight = Some(Flight::Backwards),
+            KeyCode::F2 if !repeat => self.bounding_boxes.toggle(self.graphics.as_mut()),
+            KeyCode::F3 if !repeat => self.texture_borders.toggle(self.graphics.as_mut()),
             KeyCode::R if !repeat => self.camera.orbiting = !self.camera.orbiting,
             KeyCode::G if !repeat => self.camera.gravity = !self.camera.gravity,
             _ => return,
@@ -188,5 +209,8 @@ impl Drop for Viewer {
     fn drop(&mut self) {
         self.city.delete(self.graphics.as_mut());
         self.objects.delete(self.graphics.as_mut());
+        self.bounding_boxes.delete(self.graphics.as_mut());
+        self.texture_borders.delete(self.graphics.as_mut());
+        self.outline_painter.delete(self.graphics.as_mut());
     }
 }

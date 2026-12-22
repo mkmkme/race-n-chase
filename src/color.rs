@@ -9,6 +9,11 @@ pub struct Color {
 
 impl Color {
     pub const WHITE: Self = Self::gray(1.0);
+    /// OpenGTA's colour for the edges of a sprite.
+    pub const TEXTURE_BORDER: Self = Self::from_rgb8(202, 31, 123);
+    /// OpenGTA sets no colour for bounding boxes, so they keep GL's current
+    /// colour, which the texture border resets to white after every use.
+    pub const BOUNDING_BOX: Self = Self::WHITE;
 
     /// An opaque gray of the given brightness.
     pub const fn gray(level: f32) -> Self {
