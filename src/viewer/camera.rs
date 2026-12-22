@@ -94,14 +94,12 @@ impl Camera {
         ) * view::look_to_mat4(self.position, direction, up)
     }
 
-    /// Whether something at `position` that reaches `radius` blocks in each
-    /// direction is in view.
-    pub fn sees(&self, position: Vec3, radius: f32, viewport: Size) -> bool {
-        // The backends only disagree on the depth, which does not matter here.
-        let clip = self.view_projection(viewport, Backend::OpenGl) * position.extend(1.0);
-        let margin = radius / (VERTICAL_FOV.to_radians() / 2.0).tan();
-        let aspect_ratio = viewport.width / viewport.height;
-        clip.x.abs() <= clip.w + margin / aspect_ratio && clip.y.abs() <= clip.w + margin
+    pub fn sight(&self, viewport: Size) -> Sight {
+        Sight {
+            // The backends only disagree on the depth, which does not matter here.
+            view_projection: self.view_projection(viewport, Backend::OpenGl),
+            aspect_ratio: viewport.width / viewport.height,
+        }
     }
 
     /// Turn the free view by how far the mouse moved to the right and down.
@@ -159,5 +157,21 @@ impl Camera {
     /// Where the free view looks, ignoring how far up or down.
     fn heading(&self) -> Vec3 {
         Vec3::new(self.yaw.cos(), 0.0, self.yaw.sin())
+    }
+}
+
+/// What a camera sees.
+pub struct Sight {
+    view_projection: Mat4,
+    aspect_ratio: f32,
+}
+
+impl Sight {
+    /// Whether something at `position` that reaches `radius` blocks in each
+    /// direction is in view.
+    pub fn reaches(&self, position: Vec3, radius: f32) -> bool {
+        let clip = self.view_projection * position.extend(1.0);
+        let margin = radius / (VERTICAL_FOV.to_radians() / 2.0).tan();
+        clip.x.abs() <= clip.w + margin / self.aspect_ratio && clip.y.abs() <= clip.w + margin
     }
 }

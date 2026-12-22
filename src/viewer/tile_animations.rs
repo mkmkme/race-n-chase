@@ -1,4 +1,8 @@
+use std::collections::HashMap;
+
+use glam::Vec3;
 use race_n_chase::{
+    map::Map,
     style::{Style, StyleError},
     tiles::{Tile, TileKind, REMAPS_PER_TILE},
 };
@@ -7,6 +11,8 @@ use super::tile_atlas::TileAtlas;
 
 /// How often the game moves on per second, which tiles count their time in.
 const GAME_CYCLES_PER_SECOND: f64 = 25.0;
+/// From the middle of a block to its corners, in blocks.
+const BLOCK_RADIUS: f32 = 0.87;
 
 /// The tiles of the atlas that change over time.
 pub struct TileAnimations {
@@ -14,7 +20,8 @@ pub struct TileAnimations {
 }
 
 impl TileAnimations {
-    pub fn new(style: &Style, atlas: &TileAtlas) -> Result<Self, StyleError> {
+    pub fn new(map: &Map, style: &Style, atlas: &TileAtlas) -> Result<Self, StyleError> {
+        let mut blocks = blocks_by_tile(map, atlas)?;
         let mut tiles = Vec::new();
         for animation in &style.animations {
             // The atlas only has remaps of lids.
@@ -27,8 +34,11 @@ impl TileAnimations {
                     .chain(animation.frames.iter().copied().map(Tile::aux))
                     .map(|tile| style.tile_pixels(tile, remap))
                     .collect::<Result<_, _>>()?;
+                let position = atlas.position(animation.tile, remap)?;
                 tiles.push(AnimatedTile {
-                    position: atlas.position(animation.tile, remap)?,
+                    position,
+                    blocks: blocks.remove(&position).unwrap_or_default(),
+                    is_visible: false,
                     frames,
                     frame_time: f64::from(animation.speed.max(1)) / GAME_CYCLES_PER_SECOND,
                     shown: 0,
@@ -38,16 +48,24 @@ impl TileAnimations {
         Ok(Self { tiles })
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.tiles.is_empty()
+    /// Find out which tiles are visible. `sees` tells whether something at a position
+    /// that reaches some blocks in each direction is.
+    pub fn look(&mut self, sees: impl Fn(Vec3, f32) -> bool) {
+        for tile in &mut self.tiles {
+            tile.is_visible = tile.blocks.iter().any(|&block| sees(block, BLOCK_RADIUS));
+        }
     }
 
-    /// Hand the tiles that have changed to `show`, as their columns and rows in
+    pub fn are_visible(&self) -> bool {
+        self.tiles.iter().any(|tile| tile.is_visible)
+    }
+
+    /// Hand the visible tiles that have changed to `show`, as their columns and rows in
     /// the atlas and their RGBA pixels. `time` is in seconds. Returns whether there
     /// were any.
     pub fn update(&mut self, time: f64, mut show: impl FnMut([usize; 2], &[u8])) -> bool {
         let mut changed = false;
-        for tile in &mut self.tiles {
+        for tile in self.tiles.iter_mut().filter(|tile| tile.is_visible) {
             let frame = (time / tile.frame_time) as usize % tile.frames.len();
             if frame != tile.shown {
                 tile.shown = frame;
@@ -62,10 +80,38 @@ impl TileAnimations {
 struct AnimatedTile {
     /// The column and row in the atlas.
     position: [usize; 2],
+    /// The middles of the blocks that have the tile.
+    blocks: Vec<Vec3>,
+    /// Whether the camera sees one of them.
+    is_visible: bool,
     /// The RGBA pixels of the tile itself and then of what replaces it.
     frames: Vec<Vec<u8>>,
     /// How long each frame stays, in seconds.
     frame_time: f64,
     /// Which frame is in the atlas.
     shown: usize,
+}
+
+/// The middles of the blocks that have each tile, by its column and row in the atlas.
+fn blocks_by_tile(
+    map: &Map,
+    atlas: &TileAtlas,
+) -> Result<HashMap<[usize; 2], Vec<Vec3>>, StyleError> {
+    let mut blocks: HashMap<_, Vec<_>> = HashMap::new();
+    for (x, y) in (0..=u8::MAX).flat_map(|y| (0..=u8::MAX).map(move |x| (x, y))) {
+        for (height, block) in (0u8..).zip(map.column(x, y)) {
+            let middle = Vec3::new(f32::from(x), f32::from(height), f32::from(y)) + 0.5;
+            let faces = block.faces;
+            let sides = [faces.left, faces.right, faces.top, faces.bottom]
+                .map(|number| (number, Tile::side(number), 0));
+            let lid = (faces.lid, Tile::lid(faces.lid), block.lid_remap);
+            for (_, tile, remap) in sides.into_iter().chain([lid]).filter(|face| face.0 != 0) {
+                blocks
+                    .entry(atlas.position(tile, remap)?)
+                    .or_default()
+                    .push(middle);
+            }
+        }
+    }
+    Ok(blocks)
 }

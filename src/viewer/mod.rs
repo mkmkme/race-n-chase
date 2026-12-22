@@ -160,6 +160,7 @@ pub fn run(city: &str) -> MainResult {
             shows_map: false,
             last_moved: None,
             needs_redraw: true,
+            rests: false,
             resize_redraw: ResizeRedraw::default(),
         })
     });
@@ -215,6 +216,8 @@ struct Viewer {
     last_moved: Option<f64>,
     /// Whether the window does not show how things are any more.
     needs_redraw: bool,
+    /// Whether nothing happens until there is input.
+    rests: bool,
     resize_redraw: ResizeRedraw,
 }
 
@@ -316,10 +319,10 @@ impl Viewer {
             moved |= self.camera.advance(seconds, &self.map);
         }
         if let Some(viewport) = viewport() {
+            let sight = self.camera.sight(viewport);
             self.bystanders.retain(|bystander| {
                 Crowd::reaches(bystander.position, self.camera.position)
-                    && (bystander.is_alive()
-                        || self.camera.sees(bystander.position, BODY_RADIUS, viewport))
+                    && (bystander.is_alive() || sight.reaches(bystander.position, BODY_RADIUS))
             });
         }
         moved |= self.grow_crowd(seconds);
@@ -436,6 +439,9 @@ impl Viewer {
 impl EventHandler for Viewer {
     fn update(&mut self) {
         let now = date::now();
+        if self.rests {
+            self.hud.resume(now);
+        }
         let elapsed = self
             .last_moved
             .map_or(FIRST_FRAME_TIME, |last_moved| now - last_moved)
@@ -444,18 +450,24 @@ impl EventHandler for Viewer {
         // What moved until now has to be shown at rest once.
         let was_moving = self.last_moved.is_some();
         self.last_moved = moved.then_some(now);
+        let is_wanted = self.pedestrian.is_some() && self.score.is_wanted();
+        self.needs_redraw |= moved || was_moving || is_wanted;
+        if let Some(viewport) = viewport().filter(|_| self.needs_redraw) {
+            let sight = self.camera.sight(viewport);
+            self.animations
+                .look(|position, radius| self.shows_map || sight.reaches(position, radius));
+        }
         let Self {
             graphics,
             city,
             animations,
             ..
         } = self;
-        let tiles_changed = animations.update(now - self.started, |position, pixels| {
+        self.needs_redraw |= animations.update(now - self.started, |position, pixels| {
             city.replace_tile(graphics.as_mut(), position, pixels);
         });
-        let is_wanted = self.pedestrian.is_some() && self.score.is_wanted();
-        self.needs_redraw |= moved || was_moving || is_wanted || tiles_changed;
-        if moved || is_wanted || !self.animations.is_empty() {
+        self.rests = !(moved || is_wanted || self.animations.are_visible());
+        if !self.rests {
             // The event loop blocks, so keep it running while things move.
             window::schedule_update();
         }

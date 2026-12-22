@@ -52,7 +52,7 @@ impl CityAssets {
             Ok(Font::new(&mut parser)?)
         };
         Ok(Self {
-            animations: TileAnimations::new(&style, &atlas)?,
+            animations: TileAnimations::new(&map, &style, &atlas)?,
             pieces: city_mesh::build(&map, &atlas)?,
             placed_objects: PlacedObjects::new(&map, &style)?,
             pedestrian_sprites: PedestrianSprites::new(&style)?,
