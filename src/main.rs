@@ -10,6 +10,7 @@ mod fxt2txt;
 mod g24_dumper;
 mod geometry;
 mod map_info;
+mod quad_buffers;
 mod shader_pipeline;
 mod sprite_cache;
 mod spriteplayer;

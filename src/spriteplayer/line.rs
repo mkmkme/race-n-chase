@@ -1,11 +1,12 @@
 use miniquad::{
-    BlendFactor, BlendState, BlendValue, BufferId, BufferSource, BufferType, BufferUsage, Equation,
-    PipelineParams, RenderingBackend, UniformType, VertexAttribute, VertexFormat,
+    BlendFactor, BlendState, BlendValue, Equation, PipelineParams, RenderingBackend, UniformType,
+    VertexAttribute, VertexFormat,
 };
 
 use crate::{
     color::Color,
     geometry::{Point, Rect, Size},
+    quad_buffers::{QuadIndices, QuadVertices},
     shader_pipeline::{Shader, ShaderPipeline, Uniforms},
 };
 
@@ -19,7 +20,6 @@ const SHADER: Shader = Shader {
 
 /// Miniquad's Metal backend always draws triangles, so lines are thin quads.
 const QUAD: [[f32; 2]; 4] = [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]];
-const QUAD_INDICES: [u16; 6] = [0, 1, 2, 0, 2, 3];
 
 #[repr(C)]
 struct LineUniforms {
@@ -36,8 +36,8 @@ impl Uniforms for LineUniforms {
 
 pub struct Lines {
     pipeline: ShaderPipeline<LineUniforms>,
-    vertices: BufferId,
-    indices: BufferId,
+    vertices: QuadVertices,
+    indices: QuadIndices,
 }
 
 impl Lines {
@@ -55,16 +55,8 @@ impl Lines {
                 ..PipelineParams::default()
             },
         );
-        let vertices = graphics.new_buffer(
-            BufferType::VertexBuffer,
-            BufferUsage::Immutable,
-            BufferSource::slice(&QUAD),
-        );
-        let indices = graphics.new_buffer(
-            BufferType::IndexBuffer,
-            BufferUsage::Immutable,
-            BufferSource::slice(&QUAD_INDICES),
-        );
+        let vertices = QuadVertices::new(graphics, &QUAD);
+        let indices = QuadIndices::new(graphics, 1);
         Self {
             pipeline,
             vertices,
@@ -119,18 +111,17 @@ impl Lines {
         color: Color,
     ) {
         self.pipeline.apply(graphics);
-        graphics.apply_bindings_from_slice(&[self.vertices], self.indices, &[]);
         let uniforms = LineUniforms {
             rect: rect.to_clip_space(viewport),
             color: color.to_array(),
         };
         self.pipeline.set_uniforms(graphics, &uniforms);
-        graphics.draw(0, QUAD_INDICES.len() as i32, 1);
+        self.vertices.draw(graphics, &self.indices, &[]);
     }
 
     pub fn delete(&self, graphics: &mut dyn RenderingBackend) {
-        graphics.delete_buffer(self.vertices);
-        graphics.delete_buffer(self.indices);
+        self.vertices.delete(graphics);
+        self.indices.delete(graphics);
         self.pipeline.delete(graphics);
     }
 }

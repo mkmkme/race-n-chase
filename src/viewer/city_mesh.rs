@@ -6,11 +6,11 @@ use race_n_chase::{
 };
 
 use super::tile_atlas::TileAtlas;
+use crate::quad_buffers::{QuadIndices, CORNERS_PER_QUAD};
 
 /// How many columns of blocks a piece has along each side.
 const PIECE_SIDE: usize = 16;
 const FACES_PER_BLOCK: usize = 5;
-pub const CORNERS_PER_FACE: usize = 4;
 /// The unit of positions in a [`Vertex`]. The shaders know it too.
 const POSITION_UNITS_PER_BLOCK: f32 = 1024.0;
 /// The unit of tile positions in a [`Vertex`]. The shaders know it too. Slopes
@@ -21,11 +21,9 @@ const FENCE_OFFSET: f32 = 1.0 / POSITION_UNITS_PER_BLOCK;
 /// negative positions, but the backs of fences lie outside of their blocks.
 const MARGIN: f32 = 1.0;
 
-// Miniquad's Metal backend only draws with 16-bit indices, which is why a city
-// is in pieces.
+// The indices only reach so far, which is why a city is in pieces.
 const _: () = assert!(
-    PIECE_SIDE * PIECE_SIDE * MAP_HEIGHT as usize * FACES_PER_BLOCK * CORNERS_PER_FACE
-        <= u16::MAX as usize + 1
+    PIECE_SIDE * PIECE_SIDE * MAP_HEIGHT as usize * FACES_PER_BLOCK <= QuadIndices::MOST_QUADS
 );
 
 /// A corner of a face, packed because Miniquad's Metal backend keeps 30 copies
@@ -134,7 +132,7 @@ impl Piece {
 
     fn add_face(
         &mut self,
-        corners: [Corner; CORNERS_PER_FACE],
+        corners: [Corner; CORNERS_PER_QUAD],
         block: [f32; 3],
         tile: [usize; 2],
         see_through: bool,
@@ -158,7 +156,7 @@ impl Piece {
 /// The other side of a fence, which stands on the north or west edge of its
 /// block. It is moved a little out of the block, so that a solid wall in the
 /// same place covers it.
-fn back(wall: [Corner; CORNERS_PER_FACE], side: Side) -> [Corner; CORNERS_PER_FACE] {
+fn back(wall: [Corner; CORNERS_PER_QUAD], side: Side) -> [Corner; CORNERS_PER_QUAD] {
     let [x, y] = match side {
         Side::North => [0.0, -FENCE_OFFSET],
         Side::South => [0.0, FENCE_OFFSET],
@@ -174,7 +172,7 @@ fn back(wall: [Corner; CORNERS_PER_FACE], side: Side) -> [Corner; CORNERS_PER_FA
     corners
 }
 
-fn mirror_tile(wall: [Corner; CORNERS_PER_FACE]) -> [Corner; CORNERS_PER_FACE] {
+fn mirror_tile(wall: [Corner; CORNERS_PER_QUAD]) -> [Corner; CORNERS_PER_QUAD] {
     wall.map(|corner| Corner {
         u: 1.0 - corner.u,
         ..corner
@@ -182,10 +180,10 @@ fn mirror_tile(wall: [Corner; CORNERS_PER_FACE]) -> [Corner; CORNERS_PER_FACE] {
 }
 
 /// Turn a tile clockwise on its lid by a number of quarter turns.
-fn rotate_tile(lid: [Corner; CORNERS_PER_FACE], quarter_turns: u8) -> [Corner; CORNERS_PER_FACE] {
+fn rotate_tile(lid: [Corner; CORNERS_PER_QUAD], quarter_turns: u8) -> [Corner; CORNERS_PER_QUAD] {
     std::array::from_fn(|index| {
         // The corners go counterclockwise, so each takes the tile's next one.
-        let source = lid[(index + usize::from(quarter_turns)) % CORNERS_PER_FACE];
+        let source = lid[(index + usize::from(quarter_turns)) % CORNERS_PER_QUAD];
         Corner {
             u: source.u,
             v: source.v,

@@ -1,13 +1,13 @@
 use crate::{
     geometry::{Rect, Size},
+    quad_buffers::{QuadIndices, QuadVertices},
     shader_pipeline::{Shader, ShaderPipeline, Uniforms},
 };
 use miniquad::{
-    BlendFactor, BlendState, BlendValue, BufferId, BufferSource, BufferType, BufferUsage, Equation,
-    PipelineParams, RenderingBackend, TextureId, UniformType, VertexAttribute, VertexFormat,
+    BlendFactor, BlendState, BlendValue, Equation, PipelineParams, RenderingBackend, TextureId,
+    UniformType, VertexAttribute, VertexFormat,
 };
 
-const QUAD_INDICES: [u16; 6] = [0, 1, 2, 0, 2, 3];
 const SHADER: Shader = Shader {
     name: "textured quad",
     glsl_vertex: include_str!("shaders/textured_quad.vert"),
@@ -33,8 +33,8 @@ impl Uniforms for TexturedQuadUniforms {
 
 pub struct TexturedQuad {
     pipeline: ShaderPipeline<TexturedQuadUniforms>,
-    vertices: BufferId,
-    indices: BufferId,
+    vertices: QuadVertices,
+    indices: QuadIndices,
 }
 
 impl TexturedQuad {
@@ -73,16 +73,8 @@ impl TexturedQuad {
                 uv: [1.0, 0.0],
             },
         ];
-        let vertices = graphics.new_buffer(
-            BufferType::VertexBuffer,
-            BufferUsage::Immutable,
-            BufferSource::slice(&quad),
-        );
-        let indices = graphics.new_buffer(
-            BufferType::IndexBuffer,
-            BufferUsage::Immutable,
-            BufferSource::slice(&QUAD_INDICES),
-        );
+        let vertices = QuadVertices::new(graphics, &quad);
+        let indices = QuadIndices::new(graphics, 1);
         Self {
             pipeline,
             vertices,
@@ -99,15 +91,14 @@ impl TexturedQuad {
     ) {
         let rect = rect.to_clip_space(viewport);
         self.pipeline.apply(graphics);
-        graphics.apply_bindings_from_slice(&[self.vertices], self.indices, &[texture]);
         self.pipeline
             .set_uniforms(graphics, &TexturedQuadUniforms { rect });
-        graphics.draw(0, QUAD_INDICES.len() as i32, 1);
+        self.vertices.draw(graphics, &self.indices, &[texture]);
     }
 
     pub fn delete(&self, graphics: &mut dyn RenderingBackend) {
-        graphics.delete_buffer(self.vertices);
-        graphics.delete_buffer(self.indices);
+        self.vertices.delete(graphics);
+        self.indices.delete(graphics);
         self.pipeline.delete(graphics);
     }
 }

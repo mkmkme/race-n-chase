@@ -1,16 +1,15 @@
 use glam::Mat4;
 use miniquad::{
-    BufferId, BufferSource, BufferType, BufferUsage, Comparison, CullFace, FilterMode,
-    MipmapFilterMode, PipelineParams, RenderingBackend, TextureId, UniformType, VertexAttribute,
-    VertexFormat,
+    Comparison, CullFace, FilterMode, MipmapFilterMode, PipelineParams, RenderingBackend,
+    TextureId, UniformType, VertexAttribute, VertexFormat,
 };
 use race_n_chase::tiles::TILE_SIDE;
 
-use super::{
-    city_mesh::{Piece, CORNERS_PER_FACE},
-    tile_atlas::TileAtlas,
+use super::{city_mesh::Piece, tile_atlas::TileAtlas};
+use crate::{
+    quad_buffers::{QuadIndices, QuadVertices, CORNERS_PER_QUAD},
+    shader_pipeline::{Shader, ShaderPipeline, Uniforms},
 };
-use crate::shader_pipeline::{Shader, ShaderPipeline, Uniforms};
 
 const SHADER: Shader = Shader {
     name: "city",
@@ -19,8 +18,6 @@ const SHADER: Shader = Shader {
     metal: include_str!("shaders/city.metal"),
     textures: &["atlas"],
 };
-/// The two triangles of a face.
-const FACE_INDICES: [u16; 6] = [0, 1, 2, 0, 2, 3];
 
 #[repr(C)]
 struct CityUniforms {
@@ -39,8 +36,7 @@ impl Uniforms for CityUniforms {
 
 struct PieceBuffers {
     origin: [f32; 2],
-    vertices: BufferId,
-    index_count: i32,
+    faces: QuadVertices,
 }
 
 /// Draws the blocks of a city.
@@ -48,8 +44,7 @@ pub struct City {
     pipeline: ShaderPipeline<CityUniforms>,
     atlas: TextureId,
     atlas_tiles: [f32; 2],
-    /// Shared by the pieces, since their faces are all split the same way.
-    indices: BufferId,
+    indices: QuadIndices,
     pieces: Vec<PieceBuffers>,
 }
 
@@ -75,30 +70,17 @@ impl City {
         let texture = graphics.new_texture_from_rgba8(width as u16, height as u16, atlas.pixels());
         graphics.texture_set_filter(texture, FilterMode::Nearest, MipmapFilterMode::None);
 
-        let most_vertices = pieces
+        let most_faces = pieces
             .iter()
-            .map(|piece| piece.vertices.len())
+            .map(|piece| piece.vertices.len() / CORNERS_PER_QUAD)
             .max()
             .unwrap_or(0);
-        let indices: Vec<u16> = (0..most_vertices)
-            .step_by(CORNERS_PER_FACE)
-            .flat_map(|first| FACE_INDICES.map(|corner| first as u16 + corner))
-            .collect();
-        let indices = graphics.new_buffer(
-            BufferType::IndexBuffer,
-            BufferUsage::Immutable,
-            BufferSource::slice(&indices),
-        );
+        let indices = QuadIndices::new(graphics, most_faces);
         let pieces = pieces
             .iter()
             .map(|piece| PieceBuffers {
                 origin: piece.origin,
-                vertices: graphics.new_buffer(
-                    BufferType::VertexBuffer,
-                    BufferUsage::Immutable,
-                    BufferSource::slice(&piece.vertices),
-                ),
-                index_count: (piece.vertices.len() / CORNERS_PER_FACE * FACE_INDICES.len()) as i32,
+                faces: QuadVertices::new(graphics, &piece.vertices),
             })
             .collect();
         Self {
@@ -119,8 +101,7 @@ impl City {
                 piece_origin: piece.origin,
             };
             self.pipeline.set_uniforms(graphics, &uniforms);
-            graphics.apply_bindings_from_slice(&[piece.vertices], self.indices, &[self.atlas]);
-            graphics.draw(0, piece.index_count, 1);
+            piece.faces.draw(graphics, &self.indices, &[self.atlas]);
         }
     }
 
@@ -138,9 +119,9 @@ impl City {
 
     pub fn delete(&self, graphics: &mut dyn RenderingBackend) {
         for piece in &self.pieces {
-            graphics.delete_buffer(piece.vertices);
+            piece.faces.delete(graphics);
         }
-        graphics.delete_buffer(self.indices);
+        self.indices.delete(graphics);
         graphics.delete_texture(self.atlas);
         self.pipeline.delete(graphics);
     }
