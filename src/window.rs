@@ -3,7 +3,7 @@ use miniquad::{
     window,
 };
 
-use crate::geometry::Size;
+use crate::geometry::{Point, Size};
 
 const WIDTH: i32 = 640;
 const HEIGHT: i32 = 480;
@@ -17,6 +17,13 @@ pub fn viewport() -> Option<Size> {
         height: height / window::dpi_scale(),
     };
     (size.width > 0.0 && size.height > 0.0).then_some(size)
+}
+
+/// Where the mouse is, given its position in an event: in pixels, measured from
+/// the top-left corner.
+pub fn mouse_position(viewport: Size, x: f32, y: f32) -> Point {
+    let dpi_scale = window::dpi_scale();
+    Point::new(x / dpi_scale, viewport.height - y / dpi_scale)
 }
 
 /// Redraws the window after a resize.

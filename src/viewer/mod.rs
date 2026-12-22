@@ -1,7 +1,8 @@
 use glam::Vec3;
 use main_error::MainResult;
 use miniquad::{
-    date, window, Backend, EventHandler, KeyCode, KeyMods, PassAction, RenderingBackend,
+    date, window, Backend, EventHandler, KeyCode, KeyMods, MouseButton, PassAction,
+    RenderingBackend,
 };
 use race_n_chase::{
     font::{Font, FontParser},
@@ -41,7 +42,7 @@ use crate::{
     geometry::Size,
     line::Lines,
     messages::Messages,
-    window::{viewer_config, viewport, ResizeRedraw},
+    window::{mouse_position, viewer_config, viewport, ResizeRedraw},
 };
 
 /// The cities of the game, as their map files are named.
@@ -294,6 +295,22 @@ impl EventHandler for Viewer {
     fn key_up_event(&mut self, key: KeyCode, _modifiers: KeyMods) {
         if matches!(key, KeyCode::W | KeyCode::S) {
             self.camera.flight = None;
+        }
+    }
+
+    fn mouse_button_down_event(&mut self, button: MouseButton, x: f32, y: f32) {
+        if !self.shows_map || button != MouseButton::Left {
+            return;
+        }
+        let Some(viewport) = viewport() else {
+            return;
+        };
+        let point = mouse_position(viewport, x, y);
+        if let Some(position) = city_map::position_at(viewport, point) {
+            self.camera.position.x = position.x;
+            self.camera.position.z = position.y;
+            self.toggle_map();
+            window::schedule_update();
         }
     }
 

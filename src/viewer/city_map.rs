@@ -1,13 +1,13 @@
 use glam::{
     camera::rh::{proj, view},
-    Mat4, Vec3,
+    Mat4, Vec2, Vec3,
 };
 use miniquad::{Backend, RenderingBackend};
 use race_n_chase::map::{Location, LocationKind, MAP_HEIGHT, MAP_SIDE};
 
 use crate::{
     color::Color,
-    geometry::{Rect, Size},
+    geometry::{Point, Rect, Size},
     line::Lines,
 };
 
@@ -62,6 +62,14 @@ pub fn draw_markers(
         lines.fill_rect(graphics, viewport, marker, color);
         lines.draw_rect(graphics, viewport, marker, Color::BLACK);
     }
+}
+
+/// The place in the city shown at `point`, in blocks to the east and south, or
+/// `None` next to the map.
+pub fn position_at(viewport: Size, point: Point) -> Option<Vec2> {
+    let position = Vec2::new(point.x, viewport.height - point.y) / points_per_block(viewport);
+    let in_map = 0.0..MAP_SIDE as f32;
+    (in_map.contains(&position.x) && in_map.contains(&position.y)).then_some(position)
 }
 
 fn points_per_block(viewport: Size) -> f32 {

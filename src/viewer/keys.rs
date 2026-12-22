@@ -11,7 +11,7 @@ pub const KEYS: &[KeyHelp] = &[
     KeyHelp::new("g", "stay on the ground (after x)"),
     KeyHelp::new("F2 F3", "toggle the bounding boxes / sprite borders"),
     KeyHelp::new("F5", "toggle the directions of the roads"),
-    KeyHelp::new("F6", "show or hide the map"),
+    KeyHelp::new("F6", "show or hide the map (click to go there)"),
     KeyHelp::new("F9 F10", "toggle the tiles / edges of the blocks"),
     KeyHelp::new("p", "print the position in the terminal"),
     KeyHelp::new("?", "show or hide the keys in the window"),
