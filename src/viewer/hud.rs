@@ -13,6 +13,7 @@ use crate::{
     line::Lines,
     messages::Messages,
     textured_quad::TexturedQuad,
+    window::text_viewport,
 };
 
 /// Where OpenGTA draws the two texts.
@@ -86,6 +87,7 @@ impl Hud {
             self.frame_rate_label
                 .set_text(graphics, &format!("{rate:.0} fps"));
         }
+        let viewport = text_viewport(viewport);
         // The help reaches down to where the labels are.
         if !self.help.is_visible() {
             for (label, position) in [

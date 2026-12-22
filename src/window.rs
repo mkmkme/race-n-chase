@@ -19,6 +19,19 @@ pub fn viewport() -> Option<Size> {
     (size.width > 0.0 && size.height > 0.0).then_some(size)
 }
 
+/// A viewport to draw text in, which makes it grow with the window. The pixels of
+/// a font only stay even if each covers a whole number of those on the screen,
+/// so the text grows in steps.
+pub fn text_viewport(viewport: Size) -> Size {
+    let dpi_scale = window::dpi_scale();
+    let growth = (viewport.width / WIDTH as f32).min(viewport.height / HEIGHT as f32);
+    let scale = ((growth * dpi_scale).floor() / dpi_scale).max(1.0);
+    Size {
+        width: viewport.width / scale,
+        height: viewport.height / scale,
+    }
+}
+
 /// Where the mouse is, given its position in an event: in pixels, measured from
 /// the top-left corner.
 pub fn mouse_position(viewport: Size, x: f32, y: f32) -> Point {

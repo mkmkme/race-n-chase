@@ -22,7 +22,7 @@ use crate::{
     messages::Messages,
     sprite_cache::{SpriteCache, SpriteIdentifier},
     textured_quad::TexturedQuad,
-    window::{viewer_config, viewport, ResizeRedraw},
+    window::{text_viewport, viewer_config, viewport, ResizeRedraw},
 };
 
 const INITIAL_CAMERA_HEIGHT: f32 = 5.0;
@@ -368,6 +368,7 @@ impl EventHandler for SpritePlayer {
             }
         }
 
+        let viewport = text_viewport(viewport);
         self.label
             .draw(graphics, &self.quad, viewport, LABEL_POSITION);
         self.help.draw(graphics, &self.quad, &self.lines, viewport);
