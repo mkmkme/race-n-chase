@@ -1,18 +1,43 @@
 use std::collections::HashMap;
 
 use glam::{Mat4, Quat, Vec3};
-use miniquad::{Comparison, CullFace, PipelineParams, RenderingBackend, TextureId};
+use miniquad::{Comparison, CullFace, PipelineParams, RenderingBackend, TextureId, UniformType};
 use race_n_chase::style::{Palette, SpriteType, Style, StyleError, COLORS_PER_PALETTE};
 
 use super::{
-    pedestrian_painter::{PedestrianUniforms, SHADER},
     quad_mesh::{pixel_quad, QuadMesh},
     sprite_atlas::{AtlasSprite, SpriteAtlas},
 };
 use crate::{
-    geometry::Rect, shader_pipeline::ShaderPipeline, sprite_cache::SpriteIdentifier,
+    geometry::Rect,
+    shader_pipeline::{Shader, ShaderPipeline, Uniforms},
+    sprite_cache::SpriteIdentifier,
     texture::new_sharp_texture,
 };
+
+const SHADER: Shader = Shader {
+    name: "sprite",
+    glsl_vertex: include_str!("shaders/objects.vert"),
+    glsl_fragment: include_str!("shaders/pedestrians.frag"),
+    metal: include_str!("shaders/pedestrians.metal"),
+    textures: &["atlas", "palettes"],
+};
+
+#[repr(C)]
+struct SpriteUniforms {
+    view_projection: [f32; 16],
+    /// The left and top edge, the width and the height.
+    atlas_area: [f32; 4],
+    palette_row: f32,
+}
+
+impl Uniforms for SpriteUniforms {
+    const FIELDS: &'static [(&'static str, UniformType)] = &[
+        ("view_projection", UniformType::Mat4),
+        ("atlas_area", UniformType::Float4),
+        ("palette_row", UniformType::Float1),
+    ];
+}
 
 /// Sprites to draw one by one, unlike those that lie in the same place forever.
 pub struct SpriteSet {
@@ -73,6 +98,15 @@ impl SpriteSet {
         Self::new(style, ids)
     }
 
+    /// The same sprites with other palettes. They have the first one unless they are
+    /// drawn with another.
+    pub fn with_palettes(mut self, palettes: Vec<Palette>) -> Self {
+        for painted in &mut self.sprites {
+            painted.palette = 0;
+        }
+        Self { palettes, ..self }
+    }
+
     pub fn sprites(&self) -> impl Iterator<Item = AtlasSprite> + '_ {
         self.sprites.iter().map(|painted| painted.sprite)
     }
@@ -81,7 +115,7 @@ impl SpriteSet {
 /// Draws the sprites of a [`SpriteSet`] anywhere. A second texture has a row for each
 /// palette.
 pub struct SpritePainter {
-    pipeline: ShaderPipeline<PedestrianUniforms>,
+    pipeline: ShaderPipeline<SpriteUniforms>,
     atlas: TextureId,
     palettes: TextureId,
     palette_count: usize,
@@ -123,6 +157,10 @@ impl SpritePainter {
         }
     }
 
+    pub fn palette_count(&self) -> usize {
+        self.palette_count
+    }
+
     /// Draw a sprite flat around `position`. `index` counts the sprites in the
     /// order that they were loaded in.
     pub fn draw(
@@ -133,9 +171,36 @@ impl SpritePainter {
         position: Vec3,
         rotation: Quat,
     ) {
-        let Some(&PaintedSprite { sprite, palette }) = self.sprites.get(index) else {
-            return;
-        };
+        if let Some(&painted) = self.sprites.get(index) {
+            self.draw_painted(graphics, view_projection, painted, position, rotation);
+        }
+    }
+
+    /// Draw a sprite like [`Self::draw`], but with another of the palettes.
+    pub fn draw_with_palette(
+        &self,
+        graphics: &mut dyn RenderingBackend,
+        view_projection: Mat4,
+        index: usize,
+        palette: usize,
+        position: Vec3,
+        rotation: Quat,
+    ) {
+        if let Some(&painted) = self.sprites.get(index) {
+            let painted = PaintedSprite { palette, ..painted };
+            self.draw_painted(graphics, view_projection, painted, position, rotation);
+        }
+    }
+
+    fn draw_painted(
+        &self,
+        graphics: &mut dyn RenderingBackend,
+        view_projection: Mat4,
+        painted: PaintedSprite,
+        position: Vec3,
+        rotation: Quat,
+    ) {
+        let PaintedSprite { sprite, palette } = painted;
         let size = Vec3::new(sprite.size.width, 1.0, sprite.size.height);
         let transform = Mat4::from_scale_rotation_translation(size, rotation, position);
         let Rect {
@@ -147,7 +212,7 @@ impl SpritePainter {
         self.pipeline.apply(graphics);
         self.pipeline.set_uniforms(
             graphics,
-            &PedestrianUniforms {
+            &SpriteUniforms {
                 view_projection: (view_projection * transform).to_cols_array(),
                 atlas_area: [x, y, width, height],
                 palette_row: (palette as f32 + 0.5) / self.palette_count as f32,

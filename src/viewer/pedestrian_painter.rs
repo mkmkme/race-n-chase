@@ -1,90 +1,21 @@
-use glam::Mat4;
-use miniquad::{Comparison, CullFace, PipelineParams, RenderingBackend, TextureId, UniformType};
-use race_n_chase::style::COLORS_PER_PALETTE;
+use glam::{Mat4, Quat};
+use miniquad::RenderingBackend;
 
 use super::{
-    pedestrian::{Pedestrian, PedestrianSprites},
-    quad_mesh::{pixel_quad, QuadMesh},
-    sprite_atlas::AtlasSprite,
-};
-use crate::{
-    geometry::Rect,
-    shader_pipeline::{Shader, ShaderPipeline, Uniforms},
-    texture::new_sharp_texture,
+    pedestrian::Pedestrian,
+    sprite_painter::{SpritePainter, SpriteSet},
 };
 
-pub const SHADER: Shader = Shader {
-    name: "pedestrian",
-    glsl_vertex: include_str!("shaders/objects.vert"),
-    glsl_fragment: include_str!("shaders/pedestrians.frag"),
-    metal: include_str!("shaders/pedestrians.metal"),
-    textures: &["atlas", "palettes"],
-};
-
-#[repr(C)]
-pub struct PedestrianUniforms {
-    pub view_projection: [f32; 16],
-    /// The left and top edge, the width and the height.
-    pub atlas_area: [f32; 4],
-    pub palette_row: f32,
-}
-
-impl Uniforms for PedestrianUniforms {
-    const FIELDS: &'static [(&'static str, UniformType)] = &[
-        ("view_projection", UniformType::Mat4),
-        ("atlas_area", UniformType::Float4),
-        ("palette_row", UniformType::Float1),
-    ];
-}
-
-/// Draws pedestrians. Their atlas has colour indices, and a second texture the
-/// palette of each outfit in a row of its own.
-pub struct PedestrianPainter {
-    pipeline: ShaderPipeline<PedestrianUniforms>,
-    atlas: TextureId,
-    palettes: TextureId,
-    outfit_count: usize,
-    /// What [`Pedestrian::sprite`] chooses from.
-    sprites: Vec<AtlasSprite>,
-    /// A quad of one pixel around the origin.
-    pixel: QuadMesh,
-}
+/// Draws pedestrians. The palettes of their sprites are their outfits.
+pub struct PedestrianPainter(SpritePainter);
 
 impl PedestrianPainter {
-    pub fn new(graphics: &mut dyn RenderingBackend, sprites: PedestrianSprites) -> Self {
-        let PedestrianSprites {
-            atlas,
-            sprites,
-            outfits,
-        } = sprites;
-        let pipeline = ShaderPipeline::new(
-            graphics,
-            &SHADER,
-            &QuadMesh::vertex_attributes(),
-            PipelineParams {
-                // Miniquad ignores this on Metal, so that shader does it.
-                cull_face: CullFace::Back,
-                depth_test: Comparison::Less,
-                depth_write: true,
-                ..PipelineParams::default()
-            },
-        );
-        Self {
-            pipeline,
-            atlas: new_sharp_texture(graphics, atlas.size(), atlas.pixels()),
-            palettes: new_sharp_texture(
-                graphics,
-                [COLORS_PER_PALETTE, outfits.len()],
-                outfits.as_flattened().as_flattened(),
-            ),
-            outfit_count: outfits.len(),
-            sprites,
-            pixel: QuadMesh::new(graphics, &[pixel_quad()]),
-        }
+    pub fn new(graphics: &mut dyn RenderingBackend, sprites: SpriteSet) -> Self {
+        Self(SpritePainter::new(graphics, sprites))
     }
 
     pub fn outfit_count(&self) -> usize {
-        self.outfit_count
+        self.0.palette_count()
     }
 
     pub fn draw(
@@ -93,32 +24,17 @@ impl PedestrianPainter {
         view_projection: Mat4,
         pedestrian: &Pedestrian,
     ) {
-        let Some(sprite) = self.sprites.get(pedestrian.sprite()) else {
-            return;
-        };
-        let transform = pedestrian.transform(sprite.size);
-        let Rect {
-            x,
-            y,
-            width,
-            height,
-        } = sprite.area;
-        self.pipeline.apply(graphics);
-        self.pipeline.set_uniforms(
+        self.0.draw_with_palette(
             graphics,
-            &PedestrianUniforms {
-                view_projection: (view_projection * transform).to_cols_array(),
-                atlas_area: [x, y, width, height],
-                palette_row: (pedestrian.outfit as f32 + 0.5) / self.outfit_count as f32,
-            },
+            view_projection,
+            pedestrian.sprite(),
+            pedestrian.outfit,
+            pedestrian.position,
+            Quat::from_rotation_y(pedestrian.rotation),
         );
-        self.pixel.draw(graphics, &[self.atlas, self.palettes]);
     }
 
     pub fn delete(&self, graphics: &mut dyn RenderingBackend) {
-        self.pixel.delete(graphics);
-        graphics.delete_texture(self.atlas);
-        graphics.delete_texture(self.palettes);
-        self.pipeline.delete(graphics);
+        self.0.delete(graphics);
     }
 }

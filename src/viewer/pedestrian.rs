@@ -1,19 +1,13 @@
 use std::iter;
 
-use glam::{Mat4, Quat, Vec3};
+use glam::Vec3;
 use miniquad::KeyCode;
 use race_n_chase::{
     map::Map,
-    style::{Palette, SpriteType, Style, StyleError},
+    style::{SpriteType, Style, StyleError},
 };
 
-use super::{
-    bullet::Bullet,
-    obstacles,
-    parked_car::ParkedCar,
-    sprite_atlas::{AtlasSprite, SpriteAtlas},
-};
-use crate::{geometry::Size, sprite_cache::SpriteIdentifier};
+use super::{bullet::Bullet, obstacles, parked_car::ParkedCar, sprite_painter::SpriteSet};
 
 /// How many sprites a step to the left and one to the right take. OpenGTA leaves
 /// out the last one, although the second half mirrors the first.
@@ -143,7 +137,7 @@ impl Poses {
     const COUNT: usize = 1 + 2 * FRAMES_PER_CYCLE as usize;
 
     /// All sprites: standing first, then walking, then running.
-    fn sprites(&self) -> impl Iterator<Item = u16> {
+    fn sprites(&self) -> impl Iterator<Item = u16> + Clone {
         let cycle = |first| first..first + FRAMES_PER_CYCLE;
         iter::once(self.standing)
             .chain(cycle(self.walking))
@@ -172,7 +166,7 @@ pub struct Pedestrian {
     shoots: bool,
     /// How many seconds they cannot shoot for.
     reload_time: f32,
-    /// Which of the outfits in [`PedestrianSprites`] they wear.
+    /// Which of the outfits of [`load_sprites`] they wear.
     pub outfit: usize,
     /// For how many seconds they have walked or run without standing still. Walking
     /// backwards takes time off again.
@@ -324,16 +318,6 @@ impl Pedestrian {
         }
     }
 
-    /// Turns a quad of one pixel around the origin into a sprite of `size` pixels
-    /// where the pedestrian is.
-    pub fn transform(&self, size: Size) -> Mat4 {
-        Mat4::from_scale_rotation_translation(
-            Vec3::new(size.width, 1.0, size.height),
-            Quat::from_rotation_y(self.rotation),
-            self.position,
-        )
-    }
-
     /// Which of the [`DYING`] sprites shows them after `shot`.
     fn dying_sprite(&self, shot: Shot) -> usize {
         let is_in_front = shot.direction.dot(self.heading()) < 0.0;
@@ -342,7 +326,7 @@ impl Pedestrian {
         fall.nth(frame).unwrap_or(DYING.len() - 1)
     }
 
-    /// Which of the [`PedestrianSprites`] shows what they do.
+    /// Which of the sprites of [`load_sprites`] shows what they do.
     pub fn sprite(&self) -> usize {
         if let Some(shot) = self.shot {
             return Weapon::ALL.len() * Poses::COUNT + self.dying_sprite(shot);
@@ -375,36 +359,18 @@ pub fn standing_height(position: Vec3, map: &Map) -> f32 {
     map.ground_below(position.x, position.z, position.y + STEP_UP) + ELEVATION
 }
 
-/// How pedestrians look.
-pub struct PedestrianSprites {
-    /// The colour indices of the sprites.
-    pub atlas: SpriteAtlas,
-    /// Those of [`Poses::sprites`] for each weapon, then [`DYING`].
-    pub sprites: Vec<AtlasSprite>,
-    /// The colours of the sprites in each outfit.
-    pub outfits: Vec<Palette>,
-}
-
-impl PedestrianSprites {
-    pub fn new(style: &Style) -> Result<Self, StyleError> {
-        let index = |number| style.sprite_numbers.reindex(number, SpriteType::Ped);
-        let ids: Vec<_> = Weapon::ALL
-            .iter()
-            .flat_map(|weapon| weapon.poses().sprites())
-            .chain(DYING)
-            .map(|number| SpriteIdentifier::base(index(number)))
-            .collect();
-        let atlas = SpriteAtlas::of_indices(style, ids.iter().copied())?;
-        let sprites = ids.iter().filter_map(|&id| atlas.get(id)).collect();
-        let outfits = style
-            .clothes
-            .iter()
-            .map(|&remap| style.sprite_palette(usize::from(index(0)), Some(remap)))
-            .collect::<Result<_, _>>()?;
-        Ok(Self {
-            atlas,
-            sprites,
-            outfits,
-        })
-    }
+/// How pedestrians look: the sprites of [`Poses::sprites`] for each weapon, then
+/// [`DYING`], with a palette for each outfit.
+pub fn load_sprites(style: &Style) -> Result<SpriteSet, StyleError> {
+    let numbers = Weapon::ALL
+        .iter()
+        .flat_map(|weapon| weapon.poses().sprites())
+        .chain(DYING);
+    let any_sprite = style.sprite_numbers.reindex(0, SpriteType::Ped);
+    let outfits = style
+        .clothes
+        .iter()
+        .map(|&remap| style.sprite_palette(usize::from(any_sprite), Some(remap)))
+        .collect::<Result<_, _>>()?;
+    Ok(SpriteSet::numbered(style, SpriteType::Ped, numbers)?.with_palettes(outfits))
 }
