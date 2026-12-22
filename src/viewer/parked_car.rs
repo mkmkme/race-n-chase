@@ -15,6 +15,8 @@ pub struct ParkedCar {
     /// Where its middle is, in blocks: x goes east, y up and z south.
     position: Vec3,
     rotation: Quat,
+    /// Half of its size, before it is turned.
+    half_size: Vec3,
     /// How far the middle of a pedestrian who touches the car is from its own,
     /// before the car is turned.
     extent: Vec3,
@@ -24,11 +26,18 @@ impl ParkedCar {
     /// `size` is in blocks, before the car is turned: x is its width, y its height
     /// and z its length.
     pub fn new(position: Vec3, rotation: Quat, size: Vec3) -> Self {
+        let half_size = size / 2.0;
         Self {
             position,
             rotation,
-            extent: size / 2.0 + pedestrian::EXTENT,
+            half_size,
+            extent: half_size + pedestrian::EXTENT,
         }
+    }
+
+    /// Whether the car takes up the room at `position`.
+    pub fn is_at(&self, position: Vec3) -> bool {
+        self.to_local(position).abs().cmplt(self.half_size).all()
     }
 
     /// What is left of a level step that somebody at `position` takes. They slide

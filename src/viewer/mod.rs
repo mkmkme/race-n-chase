@@ -265,7 +265,7 @@ impl Viewer {
     /// Move on by some seconds. Returns whether anything did move.
     fn advance(&mut self, seconds: f32) -> bool {
         self.bullets.retain_mut(|bullet| {
-            match bullet.advance(seconds, &self.map, &mut self.bystanders) {
+            match bullet.advance(seconds, &self.map, &mut self.bystanders, &self.parked_cars) {
                 Outcome::Flying => true,
                 Outcome::Gone => false,
                 Outcome::Hit => {

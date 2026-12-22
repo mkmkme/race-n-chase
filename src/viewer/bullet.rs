@@ -3,6 +3,7 @@ use race_n_chase::map::Map;
 
 use super::{
     obstacles,
+    parked_car::ParkedCar,
     pedestrian::{standing_height, Pedestrian},
     quad_mesh::{flat_quad, Quad, PIXELS_PER_BLOCK},
 };
@@ -48,8 +49,14 @@ impl Bullet {
         }
     }
 
-    /// Fly on for some seconds, up to a wall or somebody alive, who is killed.
-    pub fn advance(&mut self, seconds: f32, map: &Map, people: &mut [Pedestrian]) -> Outcome {
+    /// Fly on for some seconds, up to a wall, a car or somebody alive, who is killed.
+    pub fn advance(
+        &mut self,
+        seconds: f32,
+        map: &Map,
+        people: &mut [Pedestrian],
+        cars: &[ParkedCar],
+    ) -> Outcome {
         let distance = seconds.min(self.time_left) * SPEED;
         self.time_left -= seconds;
         let steps = (distance / LONGEST_STEP).ceil();
@@ -68,6 +75,9 @@ impl Bullet {
             if let Some(person) = hit {
                 person.kill(direction);
                 return Outcome::Hit;
+            }
+            if cars.iter().any(|car| car.is_at(self.position)) {
+                return Outcome::Gone;
             }
         }
         if self.time_left > 0.0 {
