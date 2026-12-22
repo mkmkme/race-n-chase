@@ -1,4 +1,4 @@
-use std::{iter, ops::Range};
+use std::iter;
 
 use glam::{Mat4, Quat, Vec3};
 use miniquad::KeyCode;
@@ -14,13 +14,9 @@ use super::{
 };
 use crate::{geometry::Size, sprite_cache::SpriteIdentifier};
 
-/// The pedestrian sprite of someone who stands still.
-const STANDING: u16 = 98;
-/// The pedestrian sprites of someone who walks. OpenGTA leaves out the last one
-/// here and below, although the second half mirrors the first.
-const WALKING: Range<u16> = 0..8;
-/// The pedestrian sprites of someone who runs.
-const RUNNING: Range<u16> = 8..16;
+/// How many sprites a step to the left and one to the right take. OpenGTA leaves
+/// out the last one, although the second half mirrors the first.
+const FRAMES_PER_CYCLE: u16 = 8;
 /// How many sprites are shown per second, as in OpenGTA.
 const ANIMATION_SPEED: f32 = 7.0;
 /// How far pedestrians are above the ground, in blocks, as in OpenGTA.
@@ -37,6 +33,8 @@ const GRAVITY: f32 = 30.0;
 const WALKING_SPEED: f32 = 1.0;
 /// In blocks per second, as in OpenGTA.
 const RUNNING_SPEED: f32 = 1.5;
+/// In blocks per second, as in OpenGTA.
+const ARMED_RUNNING_SPEED: f32 = 2.0;
 /// In radians per second, as in OpenGTA.
 const TURNING_SPEED: f32 = 200.0_f32.to_radians();
 
@@ -72,6 +70,73 @@ impl Turn {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Weapon {
+    None,
+    Gun,
+    Flamethrower,
+    Uzi,
+    RocketLauncher,
+}
+
+impl Weapon {
+    /// In the order of their numbers.
+    const ALL: [Self; 5] = [
+        Self::None,
+        Self::Gun,
+        Self::Flamethrower,
+        Self::Uzi,
+        Self::RocketLauncher,
+    ];
+
+    fn for_key(key: KeyCode) -> Option<Self> {
+        match key {
+            KeyCode::Key0 => Some(Self::None),
+            KeyCode::Key1 => Some(Self::Gun),
+            KeyCode::Key2 => Some(Self::Flamethrower),
+            KeyCode::Key3 => Some(Self::Uzi),
+            KeyCode::Key4 => Some(Self::RocketLauncher),
+            _ => None,
+        }
+    }
+
+    fn poses(self) -> Poses {
+        let (standing, walking, running) = match self {
+            Self::None => (98, 0, 8),
+            Self::Gun => (89, 99, 107),
+            Self::Flamethrower => (134, 118, 126),
+            Self::Uzi => (152, 136, 144),
+            Self::RocketLauncher => (170, 154, 162),
+        };
+        Poses {
+            standing,
+            walking,
+            running,
+        }
+    }
+}
+
+/// The pedestrian sprites of somebody who holds one of the weapons.
+struct Poses {
+    standing: u16,
+    /// The first sprite of a cycle.
+    walking: u16,
+    /// The first sprite of a cycle.
+    running: u16,
+}
+
+impl Poses {
+    const COUNT: usize = 1 + 2 * FRAMES_PER_CYCLE as usize;
+
+    /// All sprites: standing first, then walking, then running.
+    fn sprites(&self) -> impl Iterator<Item = u16> {
+        let cycle = |first| first..first + FRAMES_PER_CYCLE;
+        iter::once(self.standing)
+            .chain(cycle(self.walking))
+            .chain(cycle(self.running))
+    }
+}
+
 pub struct Pedestrian {
     /// In blocks: x goes east, y up and z south.
     pub position: Vec3,
@@ -81,6 +146,7 @@ pub struct Pedestrian {
     turn: Option<Turn>,
     /// Whether they run when they go forwards. Nobody runs backwards.
     runs: bool,
+    weapon: Weapon,
     /// Which of the outfits in [`PedestrianSprites`] they wear.
     pub outfit: usize,
     /// For how many seconds they have walked or run without standing still. Walking
@@ -99,6 +165,7 @@ impl Pedestrian {
             walk: None,
             turn: None,
             runs: false,
+            weapon: Weapon::None,
             outfit,
             walked: 0.0,
             fall_speed: None,
@@ -111,6 +178,7 @@ impl Pedestrian {
         }
         self.walk = Walk::for_key(key).or(self.walk);
         self.turn = Turn::for_key(key).or(self.turn);
+        self.weapon = Weapon::for_key(key).unwrap_or(self.weapon);
     }
 
     /// Releasing a key does not stop what another one has started since.
@@ -142,10 +210,10 @@ impl Pedestrian {
                 Walk::Backwards => -seconds,
             };
             self.walked += forwards;
-            let speed = if self.is_running() {
-                RUNNING_SPEED
-            } else {
-                WALKING_SPEED
+            let speed = match (self.is_running(), self.weapon) {
+                (false, _) => WALKING_SPEED,
+                (true, Weapon::None) => RUNNING_SPEED,
+                (true, _) => ARMED_RUNNING_SPEED,
             };
             // As in OpenGTA, they move their legs in the air but get nowhere.
             if self.fall_speed.is_none() {
@@ -189,14 +257,12 @@ impl Pedestrian {
 
     /// Which of the [`PedestrianSprites`] shows what they do.
     pub fn sprite(&self) -> usize {
+        let standing = self.weapon as usize * Poses::COUNT;
         if self.walk.is_none() {
-            return 0;
+            return standing;
         }
-        let (first, frames) = if self.is_running() {
-            (1 + WALKING.len(), RUNNING.len())
-        } else {
-            (1, WALKING.len())
-        };
+        let frames = usize::from(FRAMES_PER_CYCLE);
+        let first = standing + if self.is_running() { 1 + frames } else { 1 };
         let frame = (self.walked * ANIMATION_SPEED).floor() as i32;
         first + frame.rem_euclid(frames as i32) as usize
     }
@@ -219,7 +285,7 @@ fn standing_height(position: Vec3, map: &Map) -> f32 {
 pub struct PedestrianSprites {
     /// The colour indices of the sprites.
     pub atlas: SpriteAtlas,
-    /// Standing first, then walking, then running.
+    /// Those of [`Poses::sprites`] for each weapon.
     pub sprites: Vec<AtlasSprite>,
     /// The colours of the sprites in each outfit.
     pub outfits: Vec<Palette>,
@@ -228,9 +294,9 @@ pub struct PedestrianSprites {
 impl PedestrianSprites {
     pub fn new(style: &Style) -> Result<Self, StyleError> {
         let index = |number| style.sprite_numbers.reindex(number, SpriteType::Ped);
-        let ids: Vec<_> = iter::once(STANDING)
-            .chain(WALKING)
-            .chain(RUNNING)
+        let ids: Vec<_> = Weapon::ALL
+            .iter()
+            .flat_map(|weapon| weapon.poses().sprites())
             .map(|number| SpriteIdentifier::base(index(number)))
             .collect();
         let atlas = SpriteAtlas::of_indices(style, ids.iter().copied())?;
@@ -238,7 +304,7 @@ impl PedestrianSprites {
         let outfits = style
             .clothes
             .iter()
-            .map(|&remap| style.sprite_palette(usize::from(index(STANDING)), Some(remap)))
+            .map(|&remap| style.sprite_palette(usize::from(index(0)), Some(remap)))
             .collect::<Result<_, _>>()?;
         Ok(Self {
             atlas,
