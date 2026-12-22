@@ -1,5 +1,5 @@
 use race_n_chase::{
-    map::{Block, Map, MAP_HEIGHT, MAP_SIDE},
+    map::{Block, BlockKind, Map, MAP_HEIGHT, MAP_SIDE},
     slope::{Corner, Side},
     style::StyleError,
     tiles::Tile,
@@ -32,8 +32,10 @@ const _: () = assert!(
 pub struct Vertex {
     /// From the origin of the piece: x going east, y up and z south.
     position: [u16; 3],
-    /// 1 if the transparent pixels of the tile are holes, 0 if they are solid.
-    see_through: u16,
+    /// The lowest bit is set if the transparent pixels of the tile are holes.
+    /// Then come two bits for the number of this corner in its face, and one each
+    /// for the red, green and blue of the face's edges.
+    flags: u16,
     /// The position in the tile.
     uv: [u8; 2],
     /// The column and row of the tile in the atlas.
@@ -63,13 +65,15 @@ pub fn build(map: &Map, atlas: &TileAtlas) -> Result<Vec<Piece>, StyleError> {
         for x in 0..=u8::MAX {
             let [piece_x, piece_y] = [x, y].map(|position| usize::from(position) / PIECE_SIDE);
             let piece = &mut pieces[piece_y * pieces_per_side + piece_x];
-            for (height, block) in (0u8..).zip(map.column(x, y)) {
+            let above = map.column(x, y).skip(1).map(Some).chain([None]);
+            for ((height, block), above) in (0u8..).zip(map.column(x, y)).zip(above) {
+                let edge_color = edge_color(above.unwrap_or(block).kind);
                 let position = [
                     f32::from(x) - piece.origin[0],
                     f32::from(height),
                     f32::from(y) - piece.origin[1],
                 ];
-                piece.add_block(block, position, atlas)?;
+                piece.add_block(block, position, edge_color, atlas)?;
             }
         }
     }
@@ -82,13 +86,15 @@ impl Piece {
         &mut self,
         block: &Block,
         position: [f32; 3],
+        edge_color: u16,
         atlas: &TileAtlas,
     ) -> Result<(), StyleError> {
         let faces = block.faces;
+        let flags = u16::from(block.flat) | edge_color << 3;
         if faces.lid != 0 {
             let corners = rotate_tile(block.slope.lid(), block.lid_rotation);
             let tile = atlas.position(Tile::lid(faces.lid), block.lid_remap)?;
-            self.add_face(corners, position, tile, block.flat);
+            self.add_face(corners, position, tile, flags);
         }
         for (side, number, opposite_side, opposite_number, mirrored) in [
             (
@@ -123,7 +129,7 @@ impl Piece {
             for (number, corners) in [(number, wall(side)), opposite] {
                 if let Some(corners) = corners.filter(|_| number != 0) {
                     let tile = atlas.position(Tile::side(number), 0)?;
-                    self.add_face(corners, position, tile, block.flat);
+                    self.add_face(corners, position, tile, flags);
                 }
             }
         }
@@ -135,21 +141,35 @@ impl Piece {
         corners: [Corner; CORNERS_PER_QUAD],
         block: [f32; 3],
         tile: [usize; 2],
-        see_through: bool,
+        flags: u16,
     ) {
-        self.vertices.extend(corners.map(|corner| {
-            Vertex {
-                position: [
-                    block[0] + corner.x,
-                    block[1] + corner.height,
-                    block[2] + corner.y,
-                ]
-                .map(|position| (position * POSITION_UNITS_PER_BLOCK) as u16),
-                see_through: u16::from(see_through),
-                uv: [corner.u, corner.v].map(|position| (position * UV_UNITS_PER_TILE) as u8),
-                tile: tile.map(|position| position as u8),
-            }
-        }));
+        self.vertices
+            .extend((0u16..).zip(corners).map(|(number, corner)| {
+                Vertex {
+                    position: [
+                        block[0] + corner.x,
+                        block[1] + corner.height,
+                        block[2] + corner.y,
+                    ]
+                    .map(|position| (position * POSITION_UNITS_PER_BLOCK) as u16),
+                    flags: flags | number << 1,
+                    uv: [corner.u, corner.v].map(|position| (position * UV_UNITS_PER_TILE) as u8),
+                    tile: tile.map(|position| position as u8),
+                }
+            }));
+    }
+}
+
+/// The colour of a block's edges, which depends on what is above it, as in
+/// OpenGTA. The bits are red, green and blue from the lowest one up.
+fn edge_color(above: BlockKind) -> u16 {
+    match above {
+        BlockKind::Water => 0b100,
+        BlockKind::Road => 0b110,
+        BlockKind::Pavement => 0b001,
+        BlockKind::Field => 0b010,
+        BlockKind::Building => 0b011,
+        BlockKind::Air | BlockKind::Unknown(_) => 0b111,
     }
 }
 

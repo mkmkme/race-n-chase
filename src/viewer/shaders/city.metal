@@ -7,7 +7,7 @@ constant float POSITION_UNITS_PER_BLOCK = 1024.0;
 constant float UV_UNITS_PER_TILE = 8.0;
 
 struct Vertex {
-    short4 position_see_through [[attribute(0)]];
+    short4 position_flags [[attribute(0)]];
     uchar4 uv_tile [[attribute(1)]];
 };
 
@@ -25,11 +25,11 @@ struct Varyings {
 };
 
 vertex Varyings vertexShader(Vertex input [[stage_in]], constant Uniforms& u [[buffer(0)]]) {
-    float3 position = float3(input.position_see_through.xyz) / POSITION_UNITS_PER_BLOCK;
+    float3 position = float3(input.position_flags.xyz) / POSITION_UNITS_PER_BLOCK;
     position.xz += u.piece_origin;
     return {u.view_projection * float4(position, 1.0),
             float2(input.uv_tile.xy) / UV_UNITS_PER_TILE, float2(input.uv_tile.zw),
-            float(input.position_see_through.w)};
+            float(input.position_flags.w & 1)};
 }
 
 fragment float4 fragmentShader(Varyings input [[stage_in]],

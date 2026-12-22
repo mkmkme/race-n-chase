@@ -19,6 +19,13 @@ const SHADER: Shader = Shader {
     metal: include_str!("shaders/city.metal"),
     textures: &["atlas"],
 };
+const EDGE_SHADER: Shader = Shader {
+    name: "city edge",
+    glsl_vertex: include_str!("shaders/city_edges.vert"),
+    glsl_fragment: include_str!("shaders/city_edges.frag"),
+    metal: include_str!("shaders/city_edges.metal"),
+    textures: &[],
+};
 
 #[repr(C)]
 struct CityUniforms {
@@ -35,6 +42,19 @@ impl Uniforms for CityUniforms {
     ];
 }
 
+#[repr(C)]
+struct EdgeUniforms {
+    view_projection: [f32; 16],
+    piece_origin: [f32; 2],
+}
+
+impl Uniforms for EdgeUniforms {
+    const FIELDS: &'static [(&'static str, UniformType)] = &[
+        ("view_projection", UniformType::Mat4),
+        ("piece_origin", UniformType::Float2),
+    ];
+}
+
 struct PieceBuffers {
     origin: [f32; 2],
     faces: QuadVertices,
@@ -42,7 +62,10 @@ struct PieceBuffers {
 
 /// Draws the blocks of a city.
 pub struct City {
+    pub shows_tiles: bool,
+    pub shows_edges: bool,
     pipeline: ShaderPipeline<CityUniforms>,
+    edge_pipeline: ShaderPipeline<EdgeUniforms>,
     atlas: TextureId,
     atlas_tiles: [f32; 2],
     indices: QuadIndices,
@@ -55,12 +78,26 @@ impl City {
             graphics,
             &SHADER,
             &[
-                VertexAttribute::new("in_position_see_through", VertexFormat::Short4),
+                VertexAttribute::new("in_position_flags", VertexFormat::Short4),
                 VertexAttribute::new("in_uv_tile", VertexFormat::Byte4),
             ],
             PipelineParams {
                 // Miniquad ignores this on Metal, so that shader does it.
                 cull_face: CullFace::Back,
+                depth_test: Comparison::LessOrEqual,
+                depth_write: true,
+                ..PipelineParams::default()
+            },
+        );
+
+        let edge_pipeline = ShaderPipeline::new(
+            graphics,
+            &EDGE_SHADER,
+            &[
+                VertexAttribute::new("in_position_flags", VertexFormat::Short4),
+                VertexAttribute::new("in_uv_tile", VertexFormat::Byte4),
+            ],
+            PipelineParams {
                 depth_test: Comparison::LessOrEqual,
                 depth_write: true,
                 ..PipelineParams::default()
@@ -83,7 +120,10 @@ impl City {
             })
             .collect();
         Self {
+            shows_tiles: true,
+            shows_edges: false,
             pipeline,
+            edge_pipeline,
             atlas: texture,
             atlas_tiles: atlas.tiles().map(|tiles| tiles as f32),
             indices,
@@ -92,6 +132,15 @@ impl City {
     }
 
     pub fn draw(&self, graphics: &mut dyn RenderingBackend, view_projection: Mat4) {
+        if self.shows_tiles {
+            self.draw_tiles(graphics, view_projection);
+        }
+        if self.shows_edges {
+            self.draw_edges(graphics, view_projection);
+        }
+    }
+
+    fn draw_tiles(&self, graphics: &mut dyn RenderingBackend, view_projection: Mat4) {
         self.pipeline.apply(graphics);
         for piece in &self.pieces {
             let uniforms = CityUniforms {
@@ -101,6 +150,18 @@ impl City {
             };
             self.pipeline.set_uniforms(graphics, &uniforms);
             piece.faces.draw(graphics, &self.indices, &[self.atlas]);
+        }
+    }
+
+    fn draw_edges(&self, graphics: &mut dyn RenderingBackend, view_projection: Mat4) {
+        self.edge_pipeline.apply(graphics);
+        for piece in &self.pieces {
+            let uniforms = EdgeUniforms {
+                view_projection: view_projection.to_cols_array(),
+                piece_origin: piece.origin,
+            };
+            self.edge_pipeline.set_uniforms(graphics, &uniforms);
+            piece.faces.draw(graphics, &self.indices, &[]);
         }
     }
 
@@ -122,6 +183,7 @@ impl City {
         }
         self.indices.delete(graphics);
         graphics.delete_texture(self.atlas);
+        self.edge_pipeline.delete(graphics);
         self.pipeline.delete(graphics);
     }
 }

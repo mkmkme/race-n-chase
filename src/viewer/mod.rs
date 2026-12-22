@@ -230,6 +230,8 @@ impl EventHandler for Viewer {
             KeyCode::F2 if !repeat => self.bounding_boxes.toggle(self.graphics.as_mut()),
             KeyCode::F3 if !repeat => self.texture_borders.toggle(self.graphics.as_mut()),
             KeyCode::F5 if !repeat => self.road_arrows.toggle(self.graphics.as_mut()),
+            KeyCode::F9 if !repeat => self.city.shows_tiles = !self.city.shows_tiles,
+            KeyCode::F10 if !repeat => self.city.shows_edges = !self.city.shows_edges,
             KeyCode::P if !repeat => {
                 self.print_position();
                 return;
