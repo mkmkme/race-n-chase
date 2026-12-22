@@ -567,3 +567,46 @@ impl<R: Read> G24Parser<R> {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sprite_numbers(counts: &[(SpriteType, u16)]) -> SpriteNumbers {
+        let mut numbers = [0; SPRITE_TYPE_COUNT];
+        for &(sprite_type, count) in counts {
+            numbers[sprite_type as usize] = count;
+        }
+        SpriteNumbers(numbers)
+    }
+
+    #[test]
+    fn reindex_adds_the_counts_of_earlier_categories() {
+        let numbers = sprite_numbers(&[
+            (SpriteType::Arrow, 1),
+            (SpriteType::Car, 10),
+            (SpriteType::Object, 100),
+            (SpriteType::Ped, 1000),
+            (SpriteType::Tank, 10000),
+        ]);
+        assert_eq!(numbers.reindex(0, SpriteType::Arrow), 0);
+        assert_eq!(numbers.reindex(3, SpriteType::Car), 4);
+        assert_eq!(numbers.reindex(0, SpriteType::Ped), 111);
+        // Later and empty categories do not count.
+        assert_eq!(numbers.reindex(2, SpriteType::Tank), 1113);
+    }
+
+    #[test]
+    fn reindex_wraps_like_opengta() {
+        let numbers = sprite_numbers(&[(SpriteType::Arrow, u16::MAX), (SpriteType::Digits, 2)]);
+        assert_eq!(numbers.reindex(1, SpriteType::Boat), 2);
+    }
+
+    #[test]
+    fn count_by_type_reads_the_category() {
+        let numbers = sprite_numbers(&[(SpriteType::Ped, 1), (SpriteType::Ferry, 2)]);
+        assert_eq!(numbers.count_by_type(SpriteType::Ped), 1);
+        assert_eq!(numbers.count_by_type(SpriteType::Ferry), 2);
+        assert_eq!(numbers.count_by_type(SpriteType::Speedo), 0);
+    }
+}
