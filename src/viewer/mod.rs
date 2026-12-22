@@ -13,9 +13,10 @@ mod city_mesh;
 mod hud;
 mod keys;
 mod objects;
-mod outlines;
+mod overlay;
 mod placed_objects;
 mod quad_mesh;
+mod road_arrows;
 mod sprite_atlas;
 mod tile_animations;
 mod tile_atlas;
@@ -26,7 +27,7 @@ use self::{
     city::City,
     hud::Hud,
     objects::Objects,
-    outlines::{OutlinePainter, Outlines},
+    overlay::{Overlay, OverlayPainter, ARROWS, OUTLINES},
     placed_objects::PlacedObjects,
     tile_animations::TileAnimations,
     tile_atlas::TileAtlas,
@@ -79,7 +80,9 @@ pub fn run(city: &str) -> MainResult {
         let hud = Hud::new(graphics.as_mut(), font, messages, now);
         let city = City::new(graphics.as_mut(), &atlas, &pieces);
         let objects = Objects::new(graphics.as_mut(), &placed_objects);
-        let outline_painter = OutlinePainter::new(graphics.as_mut());
+        let outline_painter = OverlayPainter::new(graphics.as_mut(), &OUTLINES);
+        let arrow_painter = OverlayPainter::new(graphics.as_mut(), &ARROWS);
+        let road_arrows = Overlay::hidden(road_arrows::build(&map), Color::WHITE);
         let PlacedObjects {
             sprite_borders,
             bounding_boxes,
@@ -91,8 +94,10 @@ pub fn run(city: &str) -> MainResult {
             city,
             objects,
             outline_painter,
-            bounding_boxes: Outlines::hidden(bounding_boxes, Color::BOUNDING_BOX),
-            texture_borders: Outlines::hidden(sprite_borders, Color::TEXTURE_BORDER),
+            arrow_painter,
+            road_arrows,
+            bounding_boxes: Overlay::hidden(bounding_boxes, Color::BOUNDING_BOX),
+            texture_borders: Overlay::hidden(sprite_borders, Color::TEXTURE_BORDER),
             animations,
             started: now,
             hud,
@@ -110,9 +115,11 @@ struct Viewer {
     city_name: String,
     city: City,
     objects: Objects,
-    outline_painter: OutlinePainter,
-    bounding_boxes: Outlines,
-    texture_borders: Outlines,
+    outline_painter: OverlayPainter,
+    arrow_painter: OverlayPainter,
+    road_arrows: Overlay,
+    bounding_boxes: Overlay,
+    texture_borders: Overlay,
     animations: TileAnimations,
     started: f64,
     hud: Hud,
@@ -175,6 +182,8 @@ impl EventHandler for Viewer {
         graphics.begin_default_pass(PassAction::clear_color(0.0, 0.0, 0.0, 1.0));
         self.city.draw(graphics, view_projection);
         self.objects.draw(graphics, view_projection);
+        self.arrow_painter
+            .draw(graphics, view_projection, &self.road_arrows);
         for outlines in [&self.bounding_boxes, &self.texture_borders] {
             self.outline_painter
                 .draw(graphics, view_projection, outlines);
@@ -220,6 +229,7 @@ impl EventHandler for Viewer {
             KeyCode::S => self.camera.flight = Some(Flight::Backwards),
             KeyCode::F2 if !repeat => self.bounding_boxes.toggle(self.graphics.as_mut()),
             KeyCode::F3 if !repeat => self.texture_borders.toggle(self.graphics.as_mut()),
+            KeyCode::F5 if !repeat => self.road_arrows.toggle(self.graphics.as_mut()),
             KeyCode::P if !repeat => {
                 self.print_position();
                 return;
@@ -262,6 +272,8 @@ impl Drop for Viewer {
         self.objects.delete(self.graphics.as_mut());
         self.bounding_boxes.delete(self.graphics.as_mut());
         self.texture_borders.delete(self.graphics.as_mut());
+        self.road_arrows.delete(self.graphics.as_mut());
+        self.arrow_painter.delete(self.graphics.as_mut());
         self.outline_painter.delete(self.graphics.as_mut());
         self.hud.delete(self.graphics.as_mut());
     }

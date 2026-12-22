@@ -7,7 +7,9 @@ use crate::{
     shader_pipeline::{Shader, ShaderPipeline, Uniforms},
 };
 
-const SHADER: Shader = Shader {
+/// Lines one pixel wide along the inner edges of quads. The texture coordinates
+/// of a quad have to go from 0 to 1, as for arrows.
+pub const OUTLINES: Shader = Shader {
     name: "outline",
     glsl_vertex: QuadMesh::GLSL_VERTEX,
     glsl_fragment: include_str!("shaders/outlines.frag"),
@@ -15,30 +17,38 @@ const SHADER: Shader = Shader {
     textures: &[],
 };
 
+/// An arrow in each quad, which points to the top of it.
+pub const ARROWS: Shader = Shader {
+    name: "arrow",
+    glsl_vertex: QuadMesh::GLSL_VERTEX,
+    glsl_fragment: include_str!("shaders/road_arrows.frag"),
+    metal: include_str!("shaders/road_arrows.metal"),
+    textures: &[],
+};
+
 #[repr(C)]
-struct OutlineUniforms {
+struct OverlayUniforms {
     view_projection: [f32; 16],
     color: [f32; 4],
 }
 
-impl Uniforms for OutlineUniforms {
+impl Uniforms for OverlayUniforms {
     const FIELDS: &'static [(&'static str, UniformType)] = &[
         ("view_projection", UniformType::Mat4),
         ("color", UniformType::Float4),
     ];
 }
 
-/// Draws lines one pixel wide along the inner edges of quads. The texture
-/// coordinates of a quad have to go from 0 to 1.
-pub struct OutlinePainter {
-    pipeline: ShaderPipeline<OutlineUniforms>,
+/// Draws overlays with one of the shaders above.
+pub struct OverlayPainter {
+    pipeline: ShaderPipeline<OverlayUniforms>,
 }
 
-impl OutlinePainter {
-    pub fn new(graphics: &mut dyn RenderingBackend) -> Self {
+impl OverlayPainter {
+    pub fn new(graphics: &mut dyn RenderingBackend, shader: &Shader) -> Self {
         let pipeline = ShaderPipeline::new(
             graphics,
-            &SHADER,
+            shader,
             &QuadMesh::vertex_attributes(),
             PipelineParams {
                 depth_test: Comparison::LessOrEqual,
@@ -53,17 +63,17 @@ impl OutlinePainter {
         &self,
         graphics: &mut dyn RenderingBackend,
         view_projection: Mat4,
-        outlines: &Outlines,
+        overlay: &Overlay,
     ) {
-        let Some(mesh) = &outlines.mesh else {
+        let Some(mesh) = &overlay.mesh else {
             return;
         };
         self.pipeline.apply(graphics);
         self.pipeline.set_uniforms(
             graphics,
-            &OutlineUniforms {
+            &OverlayUniforms {
                 view_projection: view_projection.to_cols_array(),
-                color: outlines.color.to_array(),
+                color: overlay.color.to_array(),
             },
         );
         mesh.draw(graphics, &[]);
@@ -74,15 +84,15 @@ impl OutlinePainter {
     }
 }
 
-/// Outlines that can be switched on and off. Miniquad stores every buffer 30
-/// times, so they are only on the graphics card while they show.
-pub struct Outlines {
+/// Shapes over the city that can be switched on and off. Miniquad stores every
+/// buffer 30 times, so they are only on the graphics card while they show.
+pub struct Overlay {
     quads: Vec<Quad>,
     color: Color,
     mesh: Option<QuadMesh>,
 }
 
-impl Outlines {
+impl Overlay {
     pub fn hidden(quads: Vec<Quad>, color: Color) -> Self {
         Self {
             quads,
