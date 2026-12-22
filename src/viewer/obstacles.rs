@@ -33,7 +33,7 @@ pub fn walk(map: &Map, cars: &[ParkedCar], position: Vec3, step: Vec3) -> Vec3 {
     let step = cars
         .iter()
         .fold(step, |step, car| car.limit(position, step));
-    let end = walk_along_walls(map, position, step);
+    let end = move_along_walls(map, CLEARANCE, position, step);
     // Sliding along one thing can lead into another.
     if cars.iter().any(|car| car.blocks(position, end)) {
         return position;
@@ -41,23 +41,31 @@ pub fn walk(map: &Map, cars: &[ParkedCar], position: Vec3, step: Vec3) -> Vec3 {
     end
 }
 
-fn walk_along_walls(map: &Map, position: Vec3, step: Vec3) -> Vec3 {
+/// Where a bullet gets that flies on by `step`, which has to be shorter than a
+/// block, unless a wall stops it.
+pub fn fly(map: &Map, position: Vec3, step: Vec3) -> Option<Vec3> {
+    let end = position + step;
+    (move_along_walls(map, 0.0, position, step) == end).then_some(end)
+}
+
+/// Take a step, but stay `clearance` blocks away from walls.
+fn move_along_walls(map: &Map, clearance: f32, position: Vec3, step: Vec3) -> Vec3 {
     let mut end = position;
     let block = end.x.floor();
     end.x += step.x;
-    if step.x > 0.0 && end.x > block + 1.0 - CLEARANCE && is_blocked(map, position, Side::East) {
-        end.x = position.x.max(block + 1.0 - CLEARANCE);
-    } else if step.x < 0.0 && end.x < block + CLEARANCE && is_blocked(map, position, Side::West) {
-        end.x = position.x.min(block + CLEARANCE);
+    if step.x > 0.0 && end.x > block + 1.0 - clearance && is_blocked(map, position, Side::East) {
+        end.x = position.x.max(block + 1.0 - clearance);
+    } else if step.x < 0.0 && end.x < block + clearance && is_blocked(map, position, Side::West) {
+        end.x = position.x.min(block + clearance);
     }
 
     let position = end;
     let block = end.z.floor();
     end.z += step.z;
-    if step.z > 0.0 && end.z > block + 1.0 - CLEARANCE && is_blocked(map, position, Side::South) {
-        end.z = position.z.max(block + 1.0 - CLEARANCE);
-    } else if step.z < 0.0 && end.z < block + CLEARANCE && is_blocked(map, position, Side::North) {
-        end.z = position.z.min(block + CLEARANCE);
+    if step.z > 0.0 && end.z > block + 1.0 - clearance && is_blocked(map, position, Side::South) {
+        end.z = position.z.max(block + 1.0 - clearance);
+    } else if step.z < 0.0 && end.z < block + clearance && is_blocked(map, position, Side::North) {
+        end.z = position.z.min(block + clearance);
     }
     end
 }

@@ -8,6 +8,7 @@ use miniquad::{
 };
 use race_n_chase::map::Map;
 
+mod bullet;
 mod camera;
 mod city;
 mod city_assets;
@@ -30,12 +31,13 @@ mod tile_atlas;
 
 pub use self::keys::keys_help;
 use self::{
+    bullet::Bullet,
     camera::{Camera, Flight, View},
     city::City,
     city_assets::CityAssets,
     hud::Hud,
     objects::{Objects, WHOLE_ATLAS},
-    overlay::{Overlay, OverlayPainter, ARROWS, OUTLINES},
+    overlay::{Overlay, OverlayPainter, ARROWS, FILLS, OUTLINES},
     parked_car::ParkedCar,
     pedestrian::Pedestrian,
     pedestrian_painter::PedestrianPainter,
@@ -83,6 +85,8 @@ pub fn run(city: &str) -> MainResult {
         );
         let pedestrian_painter =
             PedestrianPainter::new(graphics.as_mut(), assets.pedestrian_sprites);
+        let bullet_painter = OverlayPainter::new(graphics.as_mut(), &FILLS);
+        let bullet_shape = Overlay::shown(graphics.as_mut(), vec![Bullet::shape()], Bullet::COLOR);
         let outline_painter = OverlayPainter::new(graphics.as_mut(), &OUTLINES);
         let arrow_painter = OverlayPainter::new(graphics.as_mut(), &ARROWS);
         let road_arrows = Overlay::hidden(road_arrows::build(&assets.map), Color::WHITE);
@@ -100,6 +104,9 @@ pub fn run(city: &str) -> MainResult {
             pedestrian_painter,
             pedestrian: None,
             view_before_pedestrian: View::TopDown,
+            bullet_painter,
+            bullet_shape,
+            bullets: Vec::new(),
             outline_painter,
             arrow_painter,
             road_arrows,
@@ -138,6 +145,9 @@ struct Viewer {
     pedestrian: Option<Pedestrian>,
     /// What to return to when the pedestrian is removed.
     view_before_pedestrian: View,
+    bullet_painter: OverlayPainter,
+    bullet_shape: Overlay,
+    bullets: Vec<Bullet>,
     outline_painter: OverlayPainter,
     arrow_painter: OverlayPainter,
     road_arrows: Overlay,
@@ -189,12 +199,15 @@ impl Viewer {
 
     /// Move on by some seconds. Returns whether anything did move.
     fn advance(&mut self, seconds: f32) -> bool {
+        self.bullets
+            .retain_mut(|bullet| bullet.advance(seconds, &self.map));
         let Some(pedestrian) = &mut self.pedestrian else {
-            return self.camera.advance(seconds, &self.map);
+            return self.camera.advance(seconds, &self.map) || !self.bullets.is_empty();
         };
         let pedestrian_moved = pedestrian.advance(seconds, &self.map, &self.parked_cars);
         let above = pedestrian.position + Vec3::Y * HEIGHT_ABOVE_PEDESTRIAN;
-        self.camera.follow(above, seconds) || pedestrian_moved
+        self.bullets.extend(pedestrian.shoot());
+        self.camera.follow(above, seconds) || pedestrian_moved || !self.bullets.is_empty()
     }
 
     fn move_camera(&mut self, key: KeyCode, repeat: bool) {
@@ -246,6 +259,11 @@ impl Viewer {
         if let Some(pedestrian) = &self.pedestrian {
             self.pedestrian_painter
                 .draw(graphics, view_projection, pedestrian);
+        }
+        for bullet in &self.bullets {
+            let transform = view_projection * bullet.transform();
+            self.bullet_painter
+                .draw(graphics, transform, &self.bullet_shape);
         }
         self.arrow_painter
             .draw(graphics, view_projection, &self.road_arrows);
@@ -409,6 +427,8 @@ impl Drop for Viewer {
         self.texture_borders.delete(self.graphics.as_mut());
         self.road_arrows.delete(self.graphics.as_mut());
         self.arrow_painter.delete(self.graphics.as_mut());
+        self.bullet_shape.delete(self.graphics.as_mut());
+        self.bullet_painter.delete(self.graphics.as_mut());
         self.outline_painter.delete(self.graphics.as_mut());
         self.hud.delete(self.graphics.as_mut());
         self.lines.delete(self.graphics.as_mut());

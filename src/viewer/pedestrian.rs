@@ -8,6 +8,7 @@ use race_n_chase::{
 };
 
 use super::{
+    bullet::Bullet,
     obstacles,
     parked_car::ParkedCar,
     sprite_atlas::{AtlasSprite, SpriteAtlas},
@@ -35,6 +36,8 @@ const WALKING_SPEED: f32 = 1.0;
 const RUNNING_SPEED: f32 = 1.5;
 /// In blocks per second, as in OpenGTA.
 const ARMED_RUNNING_SPEED: f32 = 2.0;
+/// How long it takes until they can shoot again, in seconds, as in OpenGTA.
+const RELOAD_TIME: f32 = 0.4;
 /// In radians per second, as in OpenGTA.
 const TURNING_SPEED: f32 = 200.0_f32.to_radians();
 
@@ -147,6 +150,9 @@ pub struct Pedestrian {
     /// Whether they run when they go forwards. Nobody runs backwards.
     runs: bool,
     weapon: Weapon,
+    shoots: bool,
+    /// How many seconds they cannot shoot for.
+    reload_time: f32,
     /// Which of the outfits in [`PedestrianSprites`] they wear.
     pub outfit: usize,
     /// For how many seconds they have walked or run without standing still. Walking
@@ -166,6 +172,8 @@ impl Pedestrian {
             turn: None,
             runs: false,
             weapon: Weapon::None,
+            shoots: false,
+            reload_time: 0.0,
             outfit,
             walked: 0.0,
             fall_speed: None,
@@ -179,6 +187,7 @@ impl Pedestrian {
         self.walk = Walk::for_key(key).or(self.walk);
         self.turn = Turn::for_key(key).or(self.turn);
         self.weapon = Weapon::for_key(key).unwrap_or(self.weapon);
+        self.shoots |= is_trigger(key);
     }
 
     /// Releasing a key does not stop what another one has started since.
@@ -189,14 +198,26 @@ impl Pedestrian {
         if self.turn == Turn::for_key(key) {
             self.turn = None;
         }
+        self.shoots &= !is_trigger(key);
     }
 
     pub fn stop(&mut self) {
         self.walk = None;
         self.turn = None;
+        self.shoots = false;
     }
 
-    /// Walk, turn and fall for some seconds. Returns whether there was any of that.
+    /// Shoot if they are about to and can. The bullet is for the caller to move.
+    pub fn shoot(&mut self) -> Option<Bullet> {
+        if !self.shoots || self.weapon == Weapon::None || self.reload_time > 0.0 {
+            return None;
+        }
+        self.reload_time = RELOAD_TIME;
+        Some(Bullet::new(self.position, self.rotation))
+    }
+
+    /// Walk, turn, fall and reload for some seconds. Returns whether there was any
+    /// of that.
     pub fn advance(&mut self, seconds: f32, map: &Map, cars: &[ParkedCar]) -> bool {
         let angle = seconds * TURNING_SPEED;
         match self.turn {
@@ -224,7 +245,11 @@ impl Pedestrian {
             self.walked = 0.0;
         }
         self.follow_ground(seconds, map);
-        self.walk.is_some() || self.turn.is_some() || self.fall_speed.is_some()
+        self.reload_time = (self.reload_time - seconds).max(0.0);
+        self.walk.is_some()
+            || self.turn.is_some()
+            || self.fall_speed.is_some()
+            || self.reload_time > 0.0
     }
 
     /// Stay on the ground, or fall for some seconds if it is too far below.
@@ -276,8 +301,12 @@ impl Pedestrian {
     }
 }
 
+fn is_trigger(key: KeyCode) -> bool {
+    matches!(key, KeyCode::LeftControl | KeyCode::RightControl)
+}
+
 /// How high somebody is who stands on the ground below `position`.
-fn standing_height(position: Vec3, map: &Map) -> f32 {
+pub fn standing_height(position: Vec3, map: &Map) -> f32 {
     map.ground_below(position.x, position.z, position.y + STEP_UP) + ELEVATION
 }
 

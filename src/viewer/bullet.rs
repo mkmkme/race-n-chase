@@ -1,0 +1,78 @@
+use glam::{Mat4, Quat, Vec3};
+use race_n_chase::map::Map;
+
+use super::{
+    obstacles,
+    pedestrian::standing_height,
+    quad_mesh::{flat_quad, Quad, PIXELS_PER_BLOCK},
+};
+use crate::{
+    color::Color,
+    geometry::{Rect, Size},
+};
+
+/// In blocks per second, as in OpenGTA.
+const SPEED: f32 = 10.0;
+/// How long a bullet is there, in seconds, as in OpenGTA.
+const LIFETIME: f32 = 1.0;
+/// How far bullets fly before they look at the ground again, in blocks. It can
+/// rise as much, and [`standing_height`] looks no further up.
+const LONGEST_STEP: f32 = 0.1;
+
+pub struct Bullet {
+    /// In blocks: x goes east, y up and z south.
+    position: Vec3,
+    /// Counterclockwise from south, as seen from above, in radians.
+    rotation: f32,
+    /// In seconds.
+    time_left: f32,
+}
+
+impl Bullet {
+    /// As in OpenGTA.
+    pub const COLOR: Color = Color::gray(0.2);
+
+    pub fn new(position: Vec3, rotation: f32) -> Self {
+        Self {
+            position,
+            rotation,
+            time_left: LIFETIME,
+        }
+    }
+
+    /// Fly on for some seconds, up to a wall. Returns whether the bullet is still
+    /// there.
+    pub fn advance(&mut self, seconds: f32, map: &Map) -> bool {
+        let distance = seconds.min(self.time_left) * SPEED;
+        self.time_left -= seconds;
+        let steps = (distance / LONGEST_STEP).ceil();
+        let direction = Vec3::new(self.rotation.sin(), 0.0, self.rotation.cos());
+        let step = direction * distance / steps.max(1.0);
+        for _ in 0..steps as usize {
+            let Some(position) = obstacles::fly(map, self.position, step) else {
+                return false;
+            };
+            // Fly up slopes, but not down.
+            let lowest = standing_height(position, map);
+            self.position = position.with_y(position.y.max(lowest));
+        }
+        self.time_left > 0.0
+    }
+
+    /// The shape of every bullet, around the origin.
+    pub fn shape() -> Quad {
+        // As in OpenGTA.
+        let side = 0.05 * PIXELS_PER_BLOCK;
+        let size = Size {
+            width: side,
+            height: side,
+        };
+        let uv = Rect::new(0.0, 0.0, 1.0, 1.0);
+        flat_quad(Vec3::ZERO, Quat::IDENTITY, size, uv)
+    }
+
+    /// Moves [`Self::shape`] to where the bullet is.
+    pub fn transform(&self) -> Mat4 {
+        Mat4::from_rotation_translation(Quat::from_rotation_y(self.rotation), self.position)
+    }
+}

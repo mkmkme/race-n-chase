@@ -26,6 +26,15 @@ pub const ARROWS: Shader = Shader {
     textures: &[],
 };
 
+/// Quads in a single colour.
+pub const FILLS: Shader = Shader {
+    name: "fill",
+    glsl_vertex: QuadMesh::GLSL_VERTEX,
+    glsl_fragment: include_str!("shaders/fills.frag"),
+    metal: include_str!("shaders/fills.metal"),
+    textures: &[],
+};
+
 #[repr(C)]
 struct OverlayUniforms {
     view_projection: [f32; 16],
@@ -99,6 +108,12 @@ impl Overlay {
             color,
             mesh: None,
         }
+    }
+
+    pub fn shown(graphics: &mut dyn RenderingBackend, quads: Vec<Quad>, color: Color) -> Self {
+        let mut overlay = Self::hidden(quads, color);
+        overlay.toggle(graphics);
+        overlay
     }
 
     pub fn toggle(&mut self, graphics: &mut dyn RenderingBackend) {

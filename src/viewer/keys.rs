@@ -16,6 +16,7 @@ pub const KEYS: &[KeyHelp] = &[
     KeyHelp::new("j l", "turn left / right"),
     KeyHelp::new("Shift", "run or walk"),
     KeyHelp::new("0-4", "choose a weapon (0: none)"),
+    KeyHelp::new("Ctrl", "shoot"),
     KeyHelp::new("F5", "toggle the directions of the roads"),
     KeyHelp::new("F6", "show or hide the map (click to go there)"),
     KeyHelp::new("F9", "toggle the tiles"),
