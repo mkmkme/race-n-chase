@@ -13,6 +13,7 @@ mod map_info;
 mod sprite_cache;
 mod spriteplayer;
 mod textured_quad;
+mod viewer;
 mod window;
 
 use std::path::PathBuf;
@@ -82,6 +83,13 @@ fn cli() -> Command {
                 .arg(arg!([STYLE_FILENAME] "G24 or GRY asset name").default_value("STYLE001.G24"))
                 .after_help(spriteplayer::keys_help()),
         )
+        .subcommand(
+            Command::new("viewer").about("Display a city").arg(
+                arg!(--city <NAME> "City to show")
+                    .value_parser(viewer::CITIES)
+                    .default_value(viewer::CITIES[0]),
+            ),
+        )
 }
 
 fn main() -> MainResult {
@@ -124,6 +132,10 @@ fn main() -> MainResult {
                 .get_one::<String>("STYLE_FILENAME")
                 .expect("default style");
             spriteplayer::run(style)
+        }
+        Some(("viewer", sub_matches)) => {
+            let city = sub_matches.get_one::<String>("city").expect("default city");
+            viewer::run(city)
         }
         _ => unreachable!(),
     }

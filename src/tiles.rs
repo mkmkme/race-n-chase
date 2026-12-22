@@ -29,6 +29,22 @@ pub struct Tile {
     pub number: u8,
 }
 
+impl Tile {
+    pub fn side(number: u8) -> Self {
+        Self {
+            kind: TileKind::Side,
+            number,
+        }
+    }
+
+    pub fn lid(number: u8) -> Self {
+        Self {
+            kind: TileKind::Lid,
+            number,
+        }
+    }
+}
+
 /// The pixels of all tiles as colour indices, in rows of four tiles.
 pub(crate) struct Tiles {
     side_count: usize,

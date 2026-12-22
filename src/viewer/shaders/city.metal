@@ -1,0 +1,39 @@
+#include <metal_stdlib>
+using namespace metal;
+
+constant float HALF_PIXEL = 0.5 / 64.0;
+
+struct Vertex {
+    float3 position [[attribute(0)]];
+    float2 uv [[attribute(1)]];
+    float2 tile [[attribute(2)]];
+};
+
+struct Uniforms {
+    float4x4 view_projection;
+    float2 atlas_tiles;
+};
+
+struct Varyings {
+    float4 position [[position]];
+    float2 uv;
+    float2 tile [[flat]];
+};
+
+vertex Varyings vertexShader(Vertex input [[stage_in]], constant Uniforms& u [[buffer(0)]]) {
+    return {u.view_projection * float4(input.position, 1.0), input.uv, input.tile};
+}
+
+fragment float4 fragmentShader(Varyings input [[stage_in]],
+                               bool clockwise [[front_facing]],
+                               constant Uniforms& u [[buffer(0)]],
+                               texture2d<float> atlas [[texture(0)]],
+                               sampler atlas_sampler [[sampler(0)]]) {
+    // Faces go counterclockwise, while Metal takes clockwise ones for the front.
+    if (clockwise) {
+        discard_fragment();
+    }
+    // Stay off the neighbouring tiles.
+    float2 inside = clamp(input.uv, HALF_PIXEL, 1.0 - HALF_PIXEL);
+    return float4(atlas.sample(atlas_sampler, (input.tile + inside) / u.atlas_tiles).rgb, 1.0);
+}
