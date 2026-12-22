@@ -26,17 +26,19 @@ fragment float4 fragmentShader(Varyings input [[stage_in]],
                                bool clockwise [[front_facing]],
                                constant Uniforms& u [[buffer(0)]],
                                texture2d<float> atlas [[texture(0)]],
-                               sampler atlas_sampler [[sampler(0)]],
-                               texture2d<float> palettes [[texture(1)]],
-                               sampler palettes_sampler [[sampler(1)]]) {
+                               texture2d<float> palettes [[texture(1)]]) {
     // Sprites go counterclockwise, while Metal takes clockwise ones for the front.
     if (clockwise) {
         discard_fragment();
     }
-    float4 pixel = atlas.sample(atlas_sampler, input.uv);
+    // Miniquad's samplers smooth textures that are drawn smaller than they are, but
+    // the average of two colour indices is an unrelated colour.
+    float2 atlas_size = float2(atlas.get_width(), atlas.get_height());
+    float4 pixel = atlas.read(uint2(input.uv * atlas_size));
     if (pixel.a < 0.5) {
         discard_fragment();
     }
-    float column = (pixel.r * 255.0 + 0.5) / 256.0;
-    return float4(palettes.sample(palettes_sampler, float2(column, u.palette_row)).rgb, 1.0);
+    uint index = uint(pixel.r * 255.0 + 0.5);
+    uint row = uint(u.palette_row * float(palettes.get_height()));
+    return float4(palettes.read(uint2(index, row)).rgb, 1.0);
 }
