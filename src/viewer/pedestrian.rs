@@ -12,6 +12,7 @@ use super::{
     fire::Fire,
     obstacles,
     parked_car::ParkedCar,
+    random_rotation,
     sprite_painter::SpriteSet,
 };
 
@@ -255,12 +256,17 @@ impl Pedestrian {
         self.fire.is_none()
     }
 
-    /// Set them on fire, which kills them after a while. Returns whether they did not
-    /// burn yet.
-    pub fn ignite(&mut self) -> bool {
-        let is_new = self.fire.is_none();
-        self.fire.get_or_insert_with(Fire::on_person);
-        is_new
+    /// Set them on fire, which kills them after a while. Until then they run where
+    /// `direction` points. Returns whether they did not burn yet.
+    pub fn ignite(&mut self, direction: Vec3) -> bool {
+        if self.fire.is_some() {
+            return false;
+        }
+        self.fire = Some(Fire::on_person());
+        self.rotation = direction.x.atan2(direction.z);
+        self.walk = Some(Walk::Forwards);
+        self.runs = true;
+        true
     }
 
     pub fn key_down(&mut self, key: KeyCode, repeat: bool) {
@@ -345,7 +351,12 @@ impl Pedestrian {
             // As in OpenGTA, they move their legs in the air but get nowhere.
             if self.fall_speed.is_none() {
                 let step = self.heading() * forwards * speed;
-                self.position = obstacles::walk(map, cars, self.position, step);
+                let position = obstacles::walk(map, cars, self.position, step);
+                let is_stopped = position.distance(self.position) < step.length() / 2.0;
+                self.position = position;
+                if is_stopped && self.fire.is_some() {
+                    self.rotation = random_rotation();
+                }
             }
         } else {
             self.walked = 0.0;

@@ -191,6 +191,11 @@ fn random_below(end: usize) -> usize {
     number.checked_rem(end as u64).unwrap_or(0) as usize
 }
 
+/// In radians.
+fn random_rotation() -> f32 {
+    (random_below(360) as f32).to_radians()
+}
+
 struct Viewer {
     graphics: Box<dyn RenderingBackend>,
     city_name: String,
@@ -386,7 +391,7 @@ impl Viewer {
             .advance(seconds, &self.map, self.camera.position, &self.bystanders);
         if let Some(place) = place {
             let mut bystander = self.pedestrian_below(place);
-            bystander.rotation = (random_below(360) as f32).to_radians();
+            bystander.rotation = random_rotation();
             self.bystanders.push(bystander);
         }
         true

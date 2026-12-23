@@ -112,7 +112,7 @@ impl Bullet {
             if let Some(person) = hit {
                 let is_new = match self.kind {
                     Kind::Bullet | Kind::Rocket => person.kill(direction),
-                    Kind::Flame => person.ignite(),
+                    Kind::Flame => person.ignite(direction),
                 };
                 return if is_new { Outcome::Hit } else { Outcome::Gone };
             }
