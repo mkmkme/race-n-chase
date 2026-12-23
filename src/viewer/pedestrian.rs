@@ -28,6 +28,9 @@ const FALLING: [u16; 4] = [38, 39, 41, 42];
 const FALLING_SPEED: f32 = 6.0;
 /// How long the longer of the two falls takes, in seconds.
 const FALLING_TIME: f32 = 2.0 / FALLING_SPEED;
+/// How long it takes until somebody who was punched is up again, in seconds, as
+/// measured in a recording of the original game.
+const KNOCKDOWN_TIME: f32 = 2.3;
 /// The pedestrian sprites of somebody who stands and punches.
 const PUNCHING: [u16; 6] = [50, 51, 52, 53, 54, 55];
 /// The first sprite of the cycle of somebody who runs and punches.
@@ -60,6 +63,9 @@ const ARMED_RUNNING_SPEED: f32 = 2.0;
 const GAME_STEP: f32 = 0.043;
 /// How long a punch takes, in seconds, as measured in a recording of the original game.
 const PUNCH_TIME: f32 = 12.0 * GAME_STEP;
+/// How far the fist gets from the middle of the body, in blocks: as far as in the
+/// sprite with the longest arm.
+const PUNCH_REACH: f32 = 0.25;
 /// In radians per second, as in OpenGTA.
 const TURNING_SPEED: f32 = 200.0_f32.to_radians();
 
@@ -193,6 +199,15 @@ pub struct Shot {
     pub is_flame: bool,
 }
 
+/// A punch that knocked somebody down.
+#[derive(Clone, Copy)]
+struct Knockdown {
+    /// How many seconds it was ago.
+    ago: f32,
+    /// Where the fist went, with a length of 1.
+    direction: Vec3,
+}
+
 pub struct Pedestrian {
     /// In blocks: x goes east, y up and z south.
     pub position: Vec3,
@@ -210,6 +225,8 @@ pub struct Pedestrian {
     /// How many seconds their punch still takes. Below zero, it is how long ago they
     /// could have punched again, up to a frame.
     punch_time: f32,
+    /// Whether their punch can still hit somebody.
+    punch_is_pending: bool,
     /// Which of the outfits of [`load_sprites`] they wear.
     pub outfit: usize,
     /// For how many seconds they have walked or run without standing still. Walking
@@ -217,6 +234,8 @@ pub struct Pedestrian {
     walked: f32,
     /// In blocks per second, while they fall.
     fall_speed: Option<f32>,
+    /// The punch they have not got up from yet.
+    knockdown: Option<Knockdown>,
     /// The shot that killed them. One is enough.
     shot: Option<Shot>,
     /// Burns on them until they die, and then on the body for a while.
@@ -236,9 +255,11 @@ impl Pedestrian {
             shoots: false,
             reload_time: 0.0,
             punch_time: 0.0,
+            punch_is_pending: false,
             outfit,
             walked: 0.0,
             fall_speed: None,
+            knockdown: None,
             shot: None,
             fire: None,
         }
@@ -286,6 +307,7 @@ impl Pedestrian {
             return;
         }
         self.fire = Some(Fire::on_person());
+        self.knockdown = None;
         self.rotation = direction.x.atan2(direction.z);
         self.walk = Some(Walk::Forwards);
         self.runs = true;
@@ -333,13 +355,49 @@ impl Pedestrian {
         Some(Bullet::new(kind, self.position, self.rotation))
     }
 
+    /// Knock down the nearest one of `people` in front of them once their arm is out.
+    /// Returns whether there was anybody.
+    pub fn land_punch(&mut self, people: &mut [Self]) -> bool {
+        if !self.punch_is_pending || self.punch_time > PUNCH_TIME / 2.0 {
+            return false;
+        }
+        self.punch_is_pending = false;
+        let nearest = people
+            .iter_mut()
+            .filter(|person| person.is_on_their_feet() && self.can_punch(person))
+            .min_by(|a, b| {
+                let distance = |person: &Self| person.position.distance(self.position);
+                distance(a).total_cmp(&distance(b))
+            });
+        let Some(person) = nearest else {
+            return false;
+        };
+        person.knockdown = Some(Knockdown {
+            ago: 0.0,
+            direction: self.heading(),
+        });
+        true
+    }
+
+    /// Whether they are alive and neither knocked down nor on fire.
+    fn is_on_their_feet(&self) -> bool {
+        self.is_alive() && self.knockdown.is_none() && self.fire.is_none()
+    }
+
+    /// Whether `person` takes up any room between them and the end of their arm.
+    fn can_punch(&self, person: &Self) -> bool {
+        let away = person.position - self.position;
+        let ahead = away.dot(self.heading()).clamp(0.0, PUNCH_REACH);
+        person.is_at(self.position + self.heading() * ahead)
+    }
+
     /// What a shot of their weapon sounds like, if they have one.
     pub fn shot_effect(&self) -> Option<Effect> {
         self.weapon.shot_effect()
     }
 
-    /// Walk, turn, fall, reload, punch and burn for some seconds, or die. Returns
-    /// whether there was any of that.
+    /// Walk, turn, fall, reload, punch and burn for some seconds, or lie there, or die.
+    /// Returns whether there was any of that.
     pub fn advance(&mut self, seconds: f32, map: &Map, cars: &[ParkedCar]) -> bool {
         self.fire.take_if(|fire| !fire.advance(seconds));
         if let Some(shot) = &mut self.shot {
@@ -356,6 +414,14 @@ impl Pedestrian {
                 direction: self.heading(),
                 is_flame: true,
             });
+            return true;
+        }
+        if let Some(knockdown) = &mut self.knockdown {
+            knockdown.ago += seconds;
+            if knockdown.ago >= KNOCKDOWN_TIME {
+                self.knockdown = None;
+            }
+            // Lying still counts too, or nobody would wait for them to get up.
             return true;
         }
         let angle = seconds * TURNING_SPEED;
@@ -393,6 +459,7 @@ impl Pedestrian {
         self.punch_time = (self.punch_time - seconds).max(-seconds);
         if self.shoots && self.weapon == Weapon::None && self.punch_time <= 0.0 {
             self.punch_time += PUNCH_TIME;
+            self.punch_is_pending = true;
         }
         self.walk.is_some()
             || self.turn.is_some()
@@ -422,9 +489,19 @@ impl Pedestrian {
 
     /// Which of the [`FALLING`] sprites shows them after `shot`.
     fn dying_sprite(&self, shot: Shot) -> usize {
-        let is_in_front = shot.direction.dot(self.heading()) < 0.0;
+        if self.knockdown.is_some() {
+            // They were down already.
+            return FALLING.len() - 1;
+        }
+        self.falling_sprite(shot.ago, shot.direction)
+    }
+
+    /// Which of the [`FALLING`] sprites shows them some seconds after a hit that went
+    /// in `direction`.
+    fn falling_sprite(&self, ago: f32, direction: Vec3) -> usize {
+        let is_in_front = direction.dot(self.heading()) < 0.0;
         let mut fall = if is_in_front { 0..2 } else { 2..3 };
-        let frame = (shot.ago * FALLING_SPEED) as usize;
+        let frame = (ago * FALLING_SPEED) as usize;
         fall.nth(frame).unwrap_or(FALLING.len() - 1)
     }
 
@@ -432,6 +509,9 @@ impl Pedestrian {
     pub fn sprite(&self) -> usize {
         if let Some(shot) = self.shot {
             return Weapon::ALL.len() * Poses::COUNT + self.dying_sprite(shot);
+        }
+        if let Some(Knockdown { ago, direction }) = self.knockdown {
+            return Weapon::ALL.len() * Poses::COUNT + self.falling_sprite(ago, direction);
         }
         if self.punch_time > 0.0 {
             return Weapon::ALL.len() * Poses::COUNT + FALLING.len() + self.punching_sprite();

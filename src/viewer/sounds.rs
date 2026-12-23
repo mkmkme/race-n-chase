@@ -38,6 +38,7 @@ pub enum SoundsError {
 
 #[derive(Clone, Copy, Debug)]
 pub enum Effect {
+    Punch,
     Gun,
     MachineGun,
     Flamethrower,
@@ -49,7 +50,8 @@ pub enum Effect {
 
 impl Effect {
     /// In the order of their declaration.
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 8] = [
+        Self::Punch,
         Self::Gun,
         Self::MachineGun,
         Self::Flamethrower,
@@ -62,6 +64,7 @@ impl Effect {
     /// Which of the city's sounds it is.
     fn index(self) -> usize {
         match self {
+            Self::Punch => 16,
             Self::Gun => 33,
             Self::MachineGun => 34,
             Self::Flamethrower => 35,

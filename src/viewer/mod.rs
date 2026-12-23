@@ -395,6 +395,9 @@ impl Viewer {
         }
         if let Some(pedestrian) = &mut self.pedestrian {
             moved |= pedestrian.advance(seconds, &self.map, &self.parked_cars);
+            if pedestrian.land_punch(&mut self.bystanders) {
+                self.sound_player.play(Effect::Punch, 0.0);
+            }
             if let Some(bullet) = pedestrian.shoot() {
                 self.bullets.push(bullet);
                 if let Some(effect) = pedestrian.shot_effect() {
