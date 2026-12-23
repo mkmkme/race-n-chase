@@ -136,7 +136,9 @@ impl Weapon {
     fn shot_effect(self) -> Option<Effect> {
         match self {
             Self::Gun => Some(Effect::Gun),
-            Self::None | Self::Flamethrower | Self::MachineGun | Self::RocketLauncher => None,
+            Self::MachineGun => Some(Effect::MachineGun),
+            Self::RocketLauncher => Some(Effect::RocketLauncher),
+            Self::None | Self::Flamethrower => None,
         }
     }
 

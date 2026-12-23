@@ -29,16 +29,20 @@ pub enum SoundsError {
 #[derive(Clone, Copy, Debug)]
 pub enum Effect {
     Gun,
+    MachineGun,
+    RocketLauncher,
 }
 
 impl Effect {
     /// In the order of their declaration.
-    const ALL: [Self; 1] = [Self::Gun];
+    const ALL: [Self; 3] = [Self::Gun, Self::MachineGun, Self::RocketLauncher];
 
     /// Which of the city's sounds it is.
     fn index(self) -> usize {
         match self {
             Self::Gun => 33,
+            Self::MachineGun => 34,
+            Self::RocketLauncher => 36,
         }
     }
 }
