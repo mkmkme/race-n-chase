@@ -20,14 +20,14 @@ use super::{
 /// How many sprites a step to the left and one to the right take. OpenGTA leaves
 /// out the last one, although the second half mirrors the first.
 const FRAMES_PER_CYCLE: u16 = 8;
-/// The pedestrian sprites of somebody who falls after a shot in the front, then of
-/// somebody who rolls over after one in the back, then of a dead body. This is what
-/// the original game shows; OpenGTA goes from 45 to the body.
-const DYING: [u16; 4] = [38, 39, 41, 42];
+/// The pedestrian sprites of somebody who falls after a hit in the front, then of
+/// somebody who rolls over after one in the back, then of somebody lying. This is what
+/// the original game shows; OpenGTA goes from 45 to the last one.
+const FALLING: [u16; 4] = [38, 39, 41, 42];
 /// How many of these sprites are shown per second.
-const DYING_SPEED: f32 = 6.0;
+const FALLING_SPEED: f32 = 6.0;
 /// How long the longer of the two falls takes, in seconds.
-const DYING_TIME: f32 = 2.0 / DYING_SPEED;
+const FALLING_TIME: f32 = 2.0 / FALLING_SPEED;
 /// The pedestrian sprites of somebody who stands and punches.
 const PUNCHING: [u16; 6] = [50, 51, 52, 53, 54, 55];
 /// The first sprite of the cycle of somebody who runs and punches.
@@ -256,7 +256,7 @@ impl Pedestrian {
     /// Whether they are dead and don't fall any more.
     pub fn is_lying(&self) -> bool {
         self.shot
-            .is_some_and(|shot| self.dying_sprite(shot) == DYING.len() - 1)
+            .is_some_and(|shot| self.dying_sprite(shot) == FALLING.len() - 1)
     }
 
     /// Whether they take up the room at `position`.
@@ -344,7 +344,7 @@ impl Pedestrian {
         self.fire.take_if(|fire| !fire.advance(seconds));
         if let Some(shot) = &mut self.shot {
             shot.ago += seconds;
-            return shot.ago < DYING_TIME || self.fire.is_some();
+            return shot.ago < FALLING_TIME || self.fire.is_some();
         }
         if self
             .fire
@@ -420,12 +420,12 @@ impl Pedestrian {
         }
     }
 
-    /// Which of the [`DYING`] sprites shows them after `shot`.
+    /// Which of the [`FALLING`] sprites shows them after `shot`.
     fn dying_sprite(&self, shot: Shot) -> usize {
         let is_in_front = shot.direction.dot(self.heading()) < 0.0;
         let mut fall = if is_in_front { 0..2 } else { 2..3 };
-        let frame = (shot.ago * DYING_SPEED) as usize;
-        fall.nth(frame).unwrap_or(DYING.len() - 1)
+        let frame = (shot.ago * FALLING_SPEED) as usize;
+        fall.nth(frame).unwrap_or(FALLING.len() - 1)
     }
 
     /// Which of the sprites of [`load_sprites`] shows what they do.
@@ -434,7 +434,7 @@ impl Pedestrian {
             return Weapon::ALL.len() * Poses::COUNT + self.dying_sprite(shot);
         }
         if self.punch_time > 0.0 {
-            return Weapon::ALL.len() * Poses::COUNT + DYING.len() + self.punching_sprite();
+            return Weapon::ALL.len() * Poses::COUNT + FALLING.len() + self.punching_sprite();
         }
         // As in the original game, the weapon only shows while they shoot. The time to
         // reload counts too, or a single shot would hardly show it.
@@ -487,13 +487,13 @@ pub fn standing_height(position: Vec3, map: &Map) -> f32 {
 }
 
 /// How pedestrians look: the sprites of [`Poses::sprites`] for each weapon, then
-/// [`DYING`], [`PUNCHING`] and the cycle from [`RUNNING_PUNCH`] on, with a palette
+/// [`FALLING`], [`PUNCHING`] and the cycle from [`RUNNING_PUNCH`] on, with a palette
 /// for each outfit.
 pub fn load_sprites(style: &Style) -> Result<SpriteSet, StyleError> {
     let numbers = Weapon::ALL
         .iter()
         .flat_map(|weapon| weapon.poses().sprites())
-        .chain(DYING)
+        .chain(FALLING)
         .chain(PUNCHING)
         .chain(RUNNING_PUNCH..RUNNING_PUNCH + FRAMES_PER_CYCLE);
     let any_sprite = style.sprite_numbers.reindex(0, SpriteType::Ped);
