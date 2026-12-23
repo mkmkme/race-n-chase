@@ -13,6 +13,7 @@ use super::{
     obstacles,
     parked_car::ParkedCar,
     random_rotation,
+    sounds::Effect,
     sprite_painter::SpriteSet,
 };
 
@@ -128,6 +129,14 @@ impl Weapon {
             Self::Uzi => Some(UZI_RELOAD_TIME),
             Self::Flamethrower => Some(FLAME_RELOAD_TIME),
             Self::Gun | Self::RocketLauncher => Some(RELOAD_TIME),
+        }
+    }
+
+    /// What a shot sounds like, if that is known yet.
+    fn shot_effect(self) -> Option<Effect> {
+        match self {
+            Self::Gun => Some(Effect::Gun),
+            Self::None | Self::Flamethrower | Self::Uzi | Self::RocketLauncher => None,
         }
     }
 
@@ -312,6 +321,11 @@ impl Pedestrian {
             Weapon::None | Weapon::Gun | Weapon::Uzi => bullet::Kind::Bullet,
         };
         Some(Bullet::new(kind, self.position, self.rotation))
+    }
+
+    /// What a shot of their weapon sounds like, if that is known yet.
+    pub fn shot_effect(&self) -> Option<Effect> {
+        self.weapon.shot_effect()
     }
 
     /// Walk, turn, fall, reload and burn for some seconds, or die. Returns whether

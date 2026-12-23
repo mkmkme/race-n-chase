@@ -3,6 +3,7 @@ use race_n_chase::{
     font::{Font, FontParser},
     map::{parse_map, Map},
     mission::parse_start,
+    sound::parse_sounds,
     style::parse_style,
 };
 
@@ -13,6 +14,7 @@ use super::{
     placed_objects::PlacedObjects,
     rocket,
     score::WantedSprites,
+    sounds::EffectClips,
     sprite_painter::SpriteSet,
     tile_animations::TileAnimations,
     tile_atlas::TileAtlas,
@@ -45,6 +47,7 @@ pub struct CityAssets {
     /// Only the digits, for all the cash.
     pub score_font: Font,
     pub messages: Messages,
+    pub effect_clips: EffectClips,
 }
 
 impl CityAssets {
@@ -58,6 +61,13 @@ impl CityAssets {
         let style_filename = format!("STYLE{:03}.G24", map.style_number);
         info!("loading style: {style_filename}");
         let style = parse_style(assets.open(&style_filename)?)?;
+        // The styles and the sounds of a city have the same number.
+        let sounds_name = format!("AUDIO/LEVEL{:03}", map.style_number);
+        info!("loading sounds: {sounds_name}");
+        let sounds = parse_sounds(
+            assets.open(&format!("{sounds_name}.SDT"))?,
+            assets.open(&format!("{sounds_name}.RAW"))?,
+        )?;
         let atlas = TileAtlas::new(&style)?;
         let messages = Messages::load(&mut assets)?;
         let mut load_font = |filename| -> Result<Font, MainError> {
@@ -76,6 +86,7 @@ impl CityAssets {
             fire_sprites: fire::load_sprites(&style)?,
             wanted_sprites: WantedSprites::new(&style)?,
             messages,
+            effect_clips: EffectClips::new(&sounds)?,
             font: load_font("F_MTEXT.FON")?,
             small_font: load_font("F_MMISS.FON")?,
             cash_font: load_font("EXPSCOR2.FON")?,

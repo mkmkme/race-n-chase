@@ -39,6 +39,7 @@ mod quad_mesh;
 mod road_arrows;
 mod rocket;
 mod score;
+mod sounds;
 mod sprite_atlas;
 mod sprite_painter;
 mod tile_animations;
@@ -65,6 +66,7 @@ use self::{
     placed_objects::PlacedObjects,
     rocket::RocketPainter,
     score::{Deed, Score, ScorePainter},
+    sounds::SoundPlayer,
     tile_animations::TileAnimations,
 };
 use crate::{
@@ -166,6 +168,7 @@ pub fn run(city: &str) -> MainResult {
             flame_painter,
             fire_painter,
             bullets: Vec::new(),
+            sound_player: SoundPlayer::new(assets.effect_clips),
             explosion_painter,
             explosions: Vec::new(),
             outline_painter,
@@ -228,6 +231,7 @@ struct Viewer {
     flame_painter: FlamePainter,
     fire_painter: FirePainter,
     bullets: Vec<Bullet>,
+    sound_player: SoundPlayer,
     explosion_painter: ExplosionPainter,
     explosions: Vec<Explosion>,
     outline_painter: OverlayPainter,
@@ -363,7 +367,12 @@ impl Viewer {
         }
         if let Some(pedestrian) = &mut self.pedestrian {
             moved |= pedestrian.advance(seconds, &self.map, &self.parked_cars);
-            self.bullets.extend(pedestrian.shoot());
+            if let Some(bullet) = pedestrian.shoot() {
+                self.bullets.push(bullet);
+                if let Some(effect) = pedestrian.shot_effect() {
+                    self.sound_player.play(effect);
+                }
+            }
             let above = pedestrian.position + Vec3::Y * HEIGHT_ABOVE_PEDESTRIAN;
             moved |= self.camera.follow(above, seconds);
         } else {

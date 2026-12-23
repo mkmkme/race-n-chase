@@ -1,0 +1,155 @@
+use std::{
+    num::NonZero,
+    sync::{
+        mpsc::{self, Receiver, Sender},
+        Arc,
+    },
+    thread,
+    time::{Duration, Instant},
+};
+
+use race_n_chase::sound::Sound;
+use rodio::{ChannelCount, DeviceSinkBuilder, DeviceSinkError, MixerDeviceSink, Sample, Source};
+use thiserror::Error;
+
+/// How loud a sound is at most. Several at once have to fit into 1.
+const VOLUME: f32 = 0.5;
+/// How long the output stays open after the last sound. It uses the CPU even while
+/// it is silent, but the first sound after opening it comes late.
+const LINGERING_TIME: Duration = Duration::from_secs(10);
+
+#[derive(Debug, Error)]
+pub enum SoundsError {
+    #[error("The city has no sound {0}")]
+    MissingSound(usize),
+    #[error("Sound {0} has no samples per second")]
+    InvalidSampleRate(usize),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum Effect {
+    Gun,
+}
+
+impl Effect {
+    /// In the order of their declaration.
+    const ALL: [Self; 1] = [Self::Gun];
+
+    /// Which of the city's sounds it is.
+    fn index(self) -> usize {
+        match self {
+            Self::Gun => 33,
+        }
+    }
+}
+
+/// A sound that plays once.
+#[derive(Clone)]
+struct Clip {
+    samples: Arc<[u8]>,
+    sample_rate: NonZero<u32>,
+    position: usize,
+}
+
+impl Clip {
+    fn new(sounds: &[Sound], index: usize) -> Result<Self, SoundsError> {
+        let sound = sounds.get(index).ok_or(SoundsError::MissingSound(index))?;
+        Ok(Self {
+            samples: sound.samples.as_slice().into(),
+            sample_rate: NonZero::new(sound.sample_rate)
+                .ok_or(SoundsError::InvalidSampleRate(index))?,
+            position: 0,
+        })
+    }
+
+    fn duration(&self) -> Duration {
+        Duration::from_secs(self.samples.len() as u64) / self.sample_rate.get()
+    }
+}
+
+impl Iterator for Clip {
+    type Item = Sample;
+
+    fn next(&mut self) -> Option<Sample> {
+        let sample = *self.samples.get(self.position)?;
+        self.position += 1;
+        Some((f32::from(sample) - 128.0) / 128.0 * VOLUME)
+    }
+}
+
+impl Source for Clip {
+    fn current_span_len(&self) -> Option<usize> {
+        None
+    }
+
+    fn channels(&self) -> ChannelCount {
+        ChannelCount::MIN
+    }
+
+    fn sample_rate(&self) -> NonZero<u32> {
+        self.sample_rate
+    }
+
+    fn total_duration(&self) -> Option<Duration> {
+        Some(self.duration())
+    }
+}
+
+/// The sounds that the viewer plays. The others of the city are not kept.
+pub struct EffectClips(Vec<Clip>);
+
+impl EffectClips {
+    pub fn new(sounds: &[Sound]) -> Result<Self, SoundsError> {
+        let clips = Effect::ALL.map(|effect| Clip::new(sounds, effect.index()));
+        Ok(Self(clips.into_iter().collect::<Result<_, _>>()?))
+    }
+
+    fn get(&self, effect: Effect) -> &Clip {
+        &self.0[effect as usize]
+    }
+}
+
+/// Plays sounds on a thread of its own, because opening and closing the output
+/// takes several frames.
+pub struct SoundPlayer(Sender<Effect>);
+
+impl SoundPlayer {
+    pub fn new(clips: EffectClips) -> Self {
+        let (sender, effects) = mpsc::channel();
+        thread::spawn(move || {
+            if let Err(error) = play_effects(&effects, &clips) {
+                warn!("cannot play sounds: {error}");
+            }
+        });
+        Self(sender)
+    }
+
+    pub fn play(&self, effect: Effect) {
+        // Without an output nobody listens, which has been logged.
+        let _ = self.0.send(effect);
+    }
+}
+
+/// Play what comes in until the sender is gone.
+fn play_effects(effects: &Receiver<Effect>, clips: &EffectClips) -> Result<(), DeviceSinkError> {
+    while let Ok(first) = effects.recv() {
+        let output = open_output()?;
+        let mut next = Ok(first);
+        let mut closing_time = Instant::now();
+        while let Ok(effect) = next {
+            let clip = clips.get(effect);
+            closing_time = closing_time.max(Instant::now() + clip.duration() + LINGERING_TIME);
+            output.mixer().add(clip.clone());
+            next = effects.recv_timeout(closing_time.saturating_duration_since(Instant::now()));
+        }
+    }
+    Ok(())
+}
+
+fn open_output() -> Result<MixerDeviceSink, DeviceSinkError> {
+    let mut output = DeviceSinkBuilder::from_default_device()?
+        .with_error_callback(|error| warn!("sound output: {error}"))
+        .open_sink_or_fallback()?;
+    output.log_on_drop(false);
+    Ok(output)
+}
