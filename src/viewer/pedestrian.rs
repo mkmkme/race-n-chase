@@ -93,8 +93,8 @@ impl Turn {
 enum Weapon {
     None,
     Gun,
-    Flamethrower,
     MachineGun,
+    Flamethrower,
     RocketLauncher,
 }
 
@@ -103,8 +103,8 @@ impl Weapon {
     const ALL: [Self; 5] = [
         Self::None,
         Self::Gun,
-        Self::Flamethrower,
         Self::MachineGun,
+        Self::Flamethrower,
         Self::RocketLauncher,
     ];
 
@@ -112,8 +112,8 @@ impl Weapon {
         match key {
             KeyCode::Key0 => Some(Self::None),
             KeyCode::Key1 => Some(Self::Gun),
-            KeyCode::Key2 => Some(Self::Flamethrower),
-            KeyCode::Key3 => Some(Self::MachineGun),
+            KeyCode::Key2 => Some(Self::MachineGun),
+            KeyCode::Key3 => Some(Self::Flamethrower),
             KeyCode::Key4 => Some(Self::RocketLauncher),
             _ => None,
         }
@@ -134,8 +134,8 @@ impl Weapon {
         match self {
             Self::None => None,
             Self::Gun => Some(Effect::Gun),
-            Self::Flamethrower => Some(Effect::Flamethrower),
             Self::MachineGun => Some(Effect::MachineGun),
+            Self::Flamethrower => Some(Effect::Flamethrower),
             Self::RocketLauncher => Some(Effect::RocketLauncher),
         }
     }
@@ -144,8 +144,8 @@ impl Weapon {
         let (standing, walking, running) = match self {
             Self::None => (98, 0, 8),
             Self::Gun => (89, 99, 107),
-            Self::Flamethrower => (134, 118, 126),
             Self::MachineGun => (152, 136, 144),
+            Self::Flamethrower => (134, 118, 126),
             Self::RocketLauncher => (170, 154, 162),
         };
         Poses {
