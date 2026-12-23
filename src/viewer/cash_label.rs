@@ -1,13 +1,12 @@
 use glam::{Mat4, Quat, Vec3};
-use miniquad::{PipelineParams, RenderingBackend, TextureId, UniformType};
+use miniquad::{PipelineParams, RenderingBackend, UniformType};
 use race_n_chase::font::Font;
 
-use super::quad_mesh::{pixel_quad, QuadMesh, PIXELS_PER_BLOCK};
-use crate::{
-    geometry::Size,
-    shader_pipeline::{Shader, ShaderPipeline, Uniforms},
-    texture::new_sharp_texture,
+use super::{
+    digits::{Digit, Digits},
+    quad_mesh::{pixel_quad, QuadMesh, PIXELS_PER_BLOCK},
 };
+use crate::shader_pipeline::{Shader, ShaderPipeline, Uniforms};
 
 /// How long a label stays as it is, in seconds. This and how it flies apart are
 /// measured in a video of the original game.
@@ -72,15 +71,9 @@ impl CashLabel {
     }
 }
 
-struct Digit {
-    texture: TextureId,
-    /// In pixels.
-    size: Size,
-}
-
 pub struct CashLabelPainter {
     pipeline: ShaderPipeline<LabelUniforms>,
-    digits: Vec<Digit>,
+    digits: Digits,
     /// One pixel around the origin, to stretch over what a digit covers.
     pixel: QuadMesh,
 }
@@ -95,23 +88,9 @@ impl CashLabelPainter {
             &QuadMesh::vertex_attributes(),
             PipelineParams::default(),
         );
-        let height = font.character_height();
-        let digits = (0..10)
-            .map_while(|digit| font.character(digit))
-            .map(|character| {
-                let size = [character.width.into(), height.into()];
-                Digit {
-                    texture: new_sharp_texture(graphics, size, &font.bitmap(character)),
-                    size: Size {
-                        width: character.width.into(),
-                        height: height.into(),
-                    },
-                }
-            })
-            .collect();
         Self {
             pipeline,
-            digits,
+            digits: Digits::new(graphics, font),
             pixel: QuadMesh::new(graphics, &[pixel_quad()]),
         }
     }
@@ -152,9 +131,7 @@ impl CashLabelPainter {
     }
 
     pub fn delete(&self, graphics: &mut dyn RenderingBackend) {
-        for digit in &self.digits {
-            graphics.delete_texture(digit.texture);
-        }
+        self.digits.delete(graphics);
         self.pixel.delete(graphics);
         self.pipeline.delete(graphics);
     }

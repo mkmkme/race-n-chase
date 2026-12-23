@@ -21,6 +21,7 @@ mod city_assets;
 mod city_map;
 mod city_mesh;
 mod crowd;
+mod digits;
 mod explosion;
 mod fire;
 mod flame;
