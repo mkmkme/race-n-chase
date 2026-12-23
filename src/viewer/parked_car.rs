@@ -71,7 +71,7 @@ impl ParkedCar {
         self.health = self.health.saturating_sub(loss);
         let is_destroyed = self.is_wreck() && !was_wreck;
         if is_destroyed {
-            self.fire = Some(Fire::default());
+            self.fire = Some(Fire::on_car());
         }
         is_destroyed
     }

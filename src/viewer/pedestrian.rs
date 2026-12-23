@@ -9,6 +9,7 @@ use race_n_chase::{
 
 use super::{
     bullet::{self, Bullet},
+    fire::Fire,
     obstacles,
     parked_car::ParkedCar,
     sprite_painter::SpriteSet,
@@ -25,6 +26,8 @@ const DYING: [u16; 4] = [38, 39, 41, 42];
 const DYING_SPEED: f32 = 6.0;
 /// How long the longer of the two falls takes, in seconds.
 const DYING_TIME: f32 = 2.0 / DYING_SPEED;
+/// How long somebody on fire lives, in seconds. About as long as in the original game.
+const BURNING_TIME: f32 = 3.0;
 /// How many sprites are shown per second, as in OpenGTA.
 const ANIMATION_SPEED: f32 = 7.0;
 /// Half of how much room pedestrians take up next to and above each other, in
@@ -170,6 +173,8 @@ pub struct Shot {
     pub ago: f32,
     /// Where the bullet flew, with a length of 1.
     pub direction: Vec3,
+    /// Whether it was a flame, which draws no blood.
+    pub is_flame: bool,
 }
 
 pub struct Pedestrian {
@@ -195,6 +200,8 @@ pub struct Pedestrian {
     fall_speed: Option<f32>,
     /// The shot that killed them. One is enough.
     shot: Option<Shot>,
+    /// Burns on them until they die, and then on the body for a while.
+    pub fire: Option<Fire>,
 }
 
 impl Pedestrian {
@@ -213,6 +220,7 @@ impl Pedestrian {
             walked: 0.0,
             fall_speed: None,
             shot: None,
+            fire: None,
         }
     }
 
@@ -236,12 +244,23 @@ impl Pedestrian {
         (position - self.position).abs().cmplt(EXTENT).all()
     }
 
-    /// `direction` is where the bullet flies, with a length of 1.
-    pub fn kill(&mut self, direction: Vec3) {
+    /// `direction` is where the bullet flies, with a length of 1. Returns whether they
+    /// would have lived on otherwise.
+    pub fn kill(&mut self, direction: Vec3) -> bool {
         self.shot = Some(Shot {
             ago: 0.0,
             direction,
+            is_flame: false,
         });
+        self.fire.is_none()
+    }
+
+    /// Set them on fire, which kills them after a while. Returns whether they did not
+    /// burn yet.
+    pub fn ignite(&mut self) -> bool {
+        let is_new = self.fire.is_none();
+        self.fire.get_or_insert_with(Fire::on_person);
+        is_new
     }
 
     pub fn key_down(&mut self, key: KeyCode, repeat: bool) {
@@ -286,12 +305,25 @@ impl Pedestrian {
         Some(Bullet::new(kind, self.position, self.rotation))
     }
 
-    /// Walk, turn, fall and reload for some seconds, or die. Returns whether there
-    /// was any of that.
+    /// Walk, turn, fall, reload and burn for some seconds, or die. Returns whether
+    /// there was any of that.
     pub fn advance(&mut self, seconds: f32, map: &Map, cars: &[ParkedCar]) -> bool {
+        self.fire.take_if(|fire| !fire.advance(seconds));
         if let Some(shot) = &mut self.shot {
             shot.ago += seconds;
-            return shot.ago < DYING_TIME;
+            return shot.ago < DYING_TIME || self.fire.is_some();
+        }
+        if self
+            .fire
+            .as_ref()
+            .is_some_and(|fire| fire.age() >= BURNING_TIME)
+        {
+            self.shot = Some(Shot {
+                ago: 0.0,
+                direction: self.heading(),
+                is_flame: true,
+            });
+            return true;
         }
         let angle = seconds * TURNING_SPEED;
         match self.turn {
@@ -324,6 +356,7 @@ impl Pedestrian {
             || self.turn.is_some()
             || self.fall_speed.is_some()
             || self.reload_time > 0.0
+            || self.fire.is_some()
     }
 
     /// Stay on the ground, or fall for some seconds if it is too far below.

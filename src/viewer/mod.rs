@@ -83,6 +83,8 @@ const EXPLOSION_ELEVATION: f32 = 0.2;
 const CAR_EXPLOSION_ELEVATION: f32 = 0.1;
 /// How far the fire on a wreck is above it, in blocks: below its explosion.
 const CAR_FIRE_ELEVATION: f32 = 0.05;
+/// How far the fire on somebody is above them, in blocks.
+const PERSON_FIRE_ELEVATION: f32 = 0.02;
 /// How far the camera is above the pedestrian, in blocks, as in OpenGTA.
 const HEIGHT_ABOVE_PEDESTRIAN: f32 = 5.0;
 /// How long the first frame of a movement is taken to be, in seconds.
@@ -357,8 +359,10 @@ impl Viewer {
             self.explosions.push(Explosion::new(blast));
             for bystander in &mut self.bystanders {
                 let away = bystander.position - blast;
-                if bystander.is_alive() && away.length() < explosion::RADIUS {
-                    bystander.kill(away.with_y(0.0).normalize_or(Vec3::Z));
+                if bystander.is_alive()
+                    && away.length() < explosion::RADIUS
+                    && bystander.kill(away.with_y(0.0).normalize_or(Vec3::Z))
+                {
                     self.score.count_hit();
                 }
             }
@@ -452,6 +456,11 @@ impl Viewer {
         for bystander in &self.bystanders {
             self.blood_painter
                 .draw(graphics, view_projection, bystander);
+            if let Some(fire) = &bystander.fire {
+                let position = bystander.position + Vec3::Y * PERSON_FIRE_ELEVATION;
+                self.fire_painter
+                    .draw(graphics, view_projection, fire, position);
+            }
         }
         for bullet in &self.bullets {
             match bullet.kind {

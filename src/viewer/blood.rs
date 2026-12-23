@@ -54,7 +54,7 @@ impl BloodPainter {
         view_projection: Mat4,
         pedestrian: &Pedestrian,
     ) {
-        let Some(shot) = pedestrian.shot() else {
+        let Some(shot) = pedestrian.shot().filter(|shot| !shot.is_flame) else {
             return;
         };
         let back = -shot.direction;

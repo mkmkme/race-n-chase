@@ -51,7 +51,7 @@ impl Kind {
 pub enum Outcome {
     Flying,
     Gone,
-    /// It killed somebody.
+    /// It killed somebody or set them on fire.
     Hit,
     /// It was the last one that the car at this position could take.
     Wreck(Vec3),
@@ -85,7 +85,8 @@ impl Bullet {
         self.kind.lifetime() - self.time_left
     }
 
-    /// Fly on for some seconds, up to a wall, a car or somebody alive, who is killed.
+    /// Fly on for some seconds, up to a wall, a car or somebody alive, who is
+    /// killed or catches fire.
     pub fn advance(
         &mut self,
         seconds: f32,
@@ -109,8 +110,11 @@ impl Bullet {
                 .iter_mut()
                 .find(|person| person.is_alive() && person.is_at(self.position));
             if let Some(person) = hit {
-                person.kill(direction);
-                return Outcome::Hit;
+                let is_new = match self.kind {
+                    Kind::Bullet | Kind::Rocket => person.kill(direction),
+                    Kind::Flame => person.ignite(),
+                };
+                return if is_new { Outcome::Hit } else { Outcome::Gone };
             }
             if let Some(car) = cars.iter_mut().find(|car| car.is_at(self.position)) {
                 let is_destroyed = match self.kind {
