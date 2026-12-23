@@ -62,8 +62,8 @@ impl Hud {
         self.help.toggle();
     }
 
-    /// Leave out the time since the last frame, in which nothing was drawn, from
-    /// the frame rate. `now` is in seconds.
+    /// Leave out the time until `now`, in which nothing moved, from the frame rate.
+    /// Few frames are drawn then. `now` is in seconds.
     pub fn resume(&mut self, now: f64) {
         self.frame_counter = FrameCounter::new(now);
     }

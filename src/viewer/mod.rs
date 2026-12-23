@@ -186,7 +186,6 @@ pub fn run(city: &str) -> MainResult {
             shows_map: false,
             last_moved: None,
             needs_redraw: true,
-            rests: false,
             resize_redraw: ResizeRedraw::default(),
         })
     });
@@ -252,8 +251,6 @@ struct Viewer {
     last_moved: Option<f64>,
     /// Whether the window does not show how things are any more.
     needs_redraw: bool,
-    /// Whether nothing happens until there is input.
-    rests: bool,
     resize_redraw: ResizeRedraw,
 }
 
@@ -578,7 +575,7 @@ impl Viewer {
 impl EventHandler for Viewer {
     fn update(&mut self) {
         let now = date::now();
-        if self.rests {
+        if self.last_moved.is_none() {
             self.hud.resume(now);
         }
         let elapsed = self
@@ -605,8 +602,7 @@ impl EventHandler for Viewer {
         self.needs_redraw |= animations.update(now - self.started, |position, bitmap| {
             city.replace_tile(graphics.as_mut(), position, bitmap);
         });
-        self.rests = !(moved || self.animations.are_visible());
-        if !self.rests {
+        if moved || self.animations.are_visible() {
             // The event loop blocks, so keep it running while things move.
             window::schedule_update();
         }
