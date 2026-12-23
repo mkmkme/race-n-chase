@@ -308,8 +308,14 @@ impl Viewer {
             warn!("cannot set off an explosion: place a pedestrian with F4 first");
             return;
         };
-        let position = pedestrian.position + Vec3::Y * EXPLOSION_ELEVATION;
+        self.add_explosion(pedestrian.position + Vec3::Y * EXPLOSION_ELEVATION);
+    }
+
+    /// An explosion that is only seen and heard.
+    fn add_explosion(&mut self, position: Vec3) {
         self.explosions.push(Explosion::new(position));
+        let distance = position.distance(self.ear());
+        self.sound_player.play(Effect::Explosion, distance);
     }
 
     /// Somebody in random clothes.
@@ -414,7 +420,7 @@ impl Viewer {
     /// Set off explosions that set whoever is near on fire and let cars explode soon.
     fn blow_up(&mut self, blasts: Vec<Vec3>) {
         for blast in blasts {
-            self.explosions.push(Explosion::new(blast));
+            self.add_explosion(blast);
             for bystander in &mut self.bystanders {
                 let away = bystander.position - blast;
                 if bystander.is_alive() && away.length() < explosion::RADIUS {

@@ -42,17 +42,19 @@ pub enum Effect {
     MachineGun,
     Flamethrower,
     RocketLauncher,
+    Explosion,
     BulletHitsCar,
     CarFire,
 }
 
 impl Effect {
     /// In the order of their declaration.
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 7] = [
         Self::Gun,
         Self::MachineGun,
         Self::Flamethrower,
         Self::RocketLauncher,
+        Self::Explosion,
         Self::BulletHitsCar,
         Self::CarFire,
     ];
@@ -64,6 +66,7 @@ impl Effect {
             Self::MachineGun => 34,
             Self::Flamethrower => 35,
             Self::RocketLauncher => 36,
+            Self::Explosion => 39,
             Self::BulletHitsCar => 43,
             Self::CarFire => 75,
         }
