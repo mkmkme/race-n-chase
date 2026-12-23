@@ -66,7 +66,7 @@ use self::{
     placed_objects::PlacedObjects,
     rocket::RocketPainter,
     score::{Deed, Score, ScorePainter},
-    sounds::SoundPlayer,
+    sounds::{Effect, SoundPlayer},
     tile_animations::TileAnimations,
 };
 use crate::{
@@ -337,6 +337,11 @@ impl Viewer {
                 }
             };
             blasts.extend(blast);
+            if bullet.kind == bullet::Kind::Bullet
+                && matches!(outcome, Outcome::Damage(_) | Outcome::Wreck(_))
+            {
+                self.sound_player.play(Effect::BulletHitsCar);
+            }
             match outcome {
                 Outcome::Flying | Outcome::Gone => {}
                 Outcome::Hit(position) => self.score.count(Deed::KillPerson, position),

@@ -18,7 +18,7 @@ use super::random_below;
 
 /// How loud a sound is at most. Several at once have to fit into 1.
 const VOLUME: f32 = 0.5;
-/// How much faster or slower a sound may play, as measured in a recording of the
+/// How much faster or slower a shot may sound, as measured in a recording of the
 /// original game.
 const PITCH_VARIATION: f32 = 0.125;
 /// How long the output stays open after the last sound. It uses the CPU even while
@@ -39,15 +39,17 @@ pub enum Effect {
     MachineGun,
     Flamethrower,
     RocketLauncher,
+    BulletHitsCar,
 }
 
 impl Effect {
     /// In the order of their declaration.
-    const ALL: [Self; 4] = [
+    const ALL: [Self; 5] = [
         Self::Gun,
         Self::MachineGun,
         Self::Flamethrower,
         Self::RocketLauncher,
+        Self::BulletHitsCar,
     ];
 
     /// Which of the city's sounds it is.
@@ -57,6 +59,17 @@ impl Effect {
             Self::MachineGun => 34,
             Self::Flamethrower => 35,
             Self::RocketLauncher => 36,
+            Self::BulletHitsCar => 43,
+        }
+    }
+
+    /// How fast to play it this time. Only shots differ from each other.
+    fn pitch(self) -> f32 {
+        match self {
+            Self::Gun | Self::MachineGun | Self::Flamethrower | Self::RocketLauncher => {
+                random_pitch()
+            }
+            Self::BulletHitsCar => 1.0,
         }
     }
 }
@@ -161,7 +174,7 @@ fn play_effects(effects: &Receiver<Effect>, clips: &EffectClips) -> Result<(), D
             let clip = clips.get(effect);
             closing_time = closing_time.max(Instant::now() + clip.duration() + LINGERING_TIME);
             let (player, sound) = Player::new();
-            player.append(clip.clone().speed(random_pitch()));
+            player.append(clip.clone().speed(effect.pitch()));
             output.mixer().add(sound);
             players[effect as usize] = Some(player);
             next = effects.recv_timeout(closing_time.saturating_duration_since(Instant::now()));
@@ -170,7 +183,7 @@ fn play_effects(effects: &Receiver<Effect>, clips: &EffectClips) -> Result<(), D
     Ok(())
 }
 
-/// How fast to play a sound, so that the same one differs each time.
+/// Different each time.
 fn random_pitch() -> f32 {
     const STEPS: usize = 1000;
     let variation = random_below(STEPS + 1) as f32 / STEPS as f32 * 2.0 - 1.0;
