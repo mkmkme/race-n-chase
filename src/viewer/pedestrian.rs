@@ -53,8 +53,8 @@ const RUNNING_SPEED: f32 = 1.5;
 const ARMED_RUNNING_SPEED: f32 = 2.0;
 /// How long it takes until they can shoot again, in seconds, as in OpenGTA.
 const RELOAD_TIME: f32 = 0.4;
-/// The same for the uzi.
-const UZI_RELOAD_TIME: f32 = 0.1;
+/// The same for the machine gun.
+const MACHINE_GUN_RELOAD_TIME: f32 = 0.1;
 /// The same for the flamethrower: short enough that its flames touch.
 const FLAME_RELOAD_TIME: f32 = 1.0 / 30.0;
 /// In radians per second, as in OpenGTA.
@@ -97,7 +97,7 @@ enum Weapon {
     None,
     Gun,
     Flamethrower,
-    Uzi,
+    MachineGun,
     RocketLauncher,
 }
 
@@ -107,7 +107,7 @@ impl Weapon {
         Self::None,
         Self::Gun,
         Self::Flamethrower,
-        Self::Uzi,
+        Self::MachineGun,
         Self::RocketLauncher,
     ];
 
@@ -116,7 +116,7 @@ impl Weapon {
             KeyCode::Key0 => Some(Self::None),
             KeyCode::Key1 => Some(Self::Gun),
             KeyCode::Key2 => Some(Self::Flamethrower),
-            KeyCode::Key3 => Some(Self::Uzi),
+            KeyCode::Key3 => Some(Self::MachineGun),
             KeyCode::Key4 => Some(Self::RocketLauncher),
             _ => None,
         }
@@ -126,7 +126,7 @@ impl Weapon {
     fn reload_time(self) -> Option<f32> {
         match self {
             Self::None => None,
-            Self::Uzi => Some(UZI_RELOAD_TIME),
+            Self::MachineGun => Some(MACHINE_GUN_RELOAD_TIME),
             Self::Flamethrower => Some(FLAME_RELOAD_TIME),
             Self::Gun | Self::RocketLauncher => Some(RELOAD_TIME),
         }
@@ -136,7 +136,7 @@ impl Weapon {
     fn shot_effect(self) -> Option<Effect> {
         match self {
             Self::Gun => Some(Effect::Gun),
-            Self::None | Self::Flamethrower | Self::Uzi | Self::RocketLauncher => None,
+            Self::None | Self::Flamethrower | Self::MachineGun | Self::RocketLauncher => None,
         }
     }
 
@@ -145,7 +145,7 @@ impl Weapon {
             Self::None => (98, 0, 8),
             Self::Gun => (89, 99, 107),
             Self::Flamethrower => (134, 118, 126),
-            Self::Uzi => (152, 136, 144),
+            Self::MachineGun => (152, 136, 144),
             Self::RocketLauncher => (170, 154, 162),
         };
         Poses {
@@ -313,12 +313,12 @@ impl Pedestrian {
         if !self.shoots || self.reload_time > 0.0 {
             return None;
         }
-        // Take off what the last frame was too long, or the uzi gets slower.
+        // Take off what the last frame was too long, or the machine gun gets slower.
         self.reload_time += self.weapon.reload_time()?;
         let kind = match self.weapon {
             Weapon::RocketLauncher => bullet::Kind::Rocket,
             Weapon::Flamethrower => bullet::Kind::Flame,
-            Weapon::None | Weapon::Gun | Weapon::Uzi => bullet::Kind::Bullet,
+            Weapon::None | Weapon::Gun | Weapon::MachineGun => bullet::Kind::Bullet,
         };
         Some(Bullet::new(kind, self.position, self.rotation))
     }
