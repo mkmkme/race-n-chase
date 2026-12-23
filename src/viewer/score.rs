@@ -12,8 +12,6 @@ use crate::{
     window::text_viewport,
 };
 
-/// What each hit is worth, as in OpenGTA.
-const CASH_PER_HIT: u32 = 10;
 /// As in OpenGTA.
 const HIGHEST_WANTED_LEVEL: u8 = 5;
 
@@ -33,7 +31,25 @@ const WANTED_BELOW: f32 = 32.0;
 const CASH_RIGHT: f32 = 5.0;
 const CASH_BELOW: f32 = 30.0;
 
-/// What a pedestrian has got from shooting people.
+/// What a pedestrian gets cash for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Deed {
+    KillPerson,
+    HitCar,
+    DestroyCar,
+}
+
+impl Deed {
+    /// What it is worth, as in the original game.
+    fn cash(self) -> u32 {
+        match self {
+            Self::KillPerson | Self::DestroyCar => 100,
+            Self::HitCar => 10,
+        }
+    }
+}
+
+/// What a pedestrian has got from shooting people and cars.
 #[derive(Default)]
 pub struct Score {
     cash: u32,
@@ -41,9 +57,11 @@ pub struct Score {
 }
 
 impl Score {
-    pub fn count_hit(&mut self) {
-        self.cash += CASH_PER_HIT;
-        self.wanted_level = (self.wanted_level + 1).min(HIGHEST_WANTED_LEVEL);
+    pub fn count(&mut self, deed: Deed) {
+        self.cash += deed.cash();
+        if deed == Deed::KillPerson {
+            self.wanted_level = (self.wanted_level + 1).min(HIGHEST_WANTED_LEVEL);
+        }
     }
 
     pub fn is_wanted(&self) -> bool {

@@ -51,8 +51,10 @@ impl Kind {
 pub enum Outcome {
     Flying,
     Gone,
-    /// It killed somebody or set them on fire.
+    /// It killed somebody.
     Hit,
+    /// It hit a car, which can take more.
+    Damage,
     /// It was the last one that the car at this position could take.
     Wreck(Vec3),
 }
@@ -110,14 +112,20 @@ impl Bullet {
                 .iter_mut()
                 .find(|person| person.is_alive() && person.is_at(self.position));
             if let Some(person) = hit {
-                let is_new = match self.kind {
+                match self.kind {
                     Kind::Bullet => person.kill(direction),
                     Kind::Rocket => person.kill_and_burn(direction),
-                    Kind::Flame => person.ignite(direction),
-                };
-                return if is_new { Outcome::Hit } else { Outcome::Gone };
+                    Kind::Flame => {
+                        person.ignite(direction);
+                        return Outcome::Gone;
+                    }
+                }
+                return Outcome::Hit;
             }
             if let Some(car) = cars.iter_mut().find(|car| car.is_at(self.position)) {
+                if car.is_wreck() {
+                    return Outcome::Gone;
+                }
                 let is_destroyed = match self.kind {
                     Kind::Bullet | Kind::Flame => car.take_bullet(),
                     Kind::Rocket => car.destroy(),
@@ -125,7 +133,7 @@ impl Bullet {
                 return if is_destroyed {
                     Outcome::Wreck(car.position)
                 } else {
-                    Outcome::Gone
+                    Outcome::Damage
                 };
             }
         }

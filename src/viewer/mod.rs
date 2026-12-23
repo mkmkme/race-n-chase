@@ -60,7 +60,7 @@ use self::{
     pedestrian_painter::PedestrianPainter,
     placed_objects::PlacedObjects,
     rocket::RocketPainter,
-    score::{Score, ScorePainter},
+    score::{Deed, Score, ScorePainter},
     tile_animations::TileAnimations,
 };
 use crate::{
@@ -316,20 +316,26 @@ impl Viewer {
                 &mut self.bystanders,
                 &mut self.parked_cars,
             );
+            let is_rocket = bullet.kind == bullet::Kind::Rocket;
             let blast = match outcome {
                 Outcome::Flying => return true,
                 Outcome::Wreck(position) => Some(position + Vec3::Y * CAR_EXPLOSION_ELEVATION),
-                Outcome::Hit | Outcome::Gone => (bullet.kind == bullet::Kind::Rocket)
-                    .then(|| bullet.position + Vec3::Y * EXPLOSION_ELEVATION),
+                Outcome::Hit | Outcome::Damage | Outcome::Gone => {
+                    is_rocket.then(|| bullet.position + Vec3::Y * EXPLOSION_ELEVATION)
+                }
             };
             blasts.extend(blast);
-            if matches!(outcome, Outcome::Hit) {
-                self.score.count_hit();
+            match outcome {
+                Outcome::Flying | Outcome::Gone => {}
+                Outcome::Hit => self.score.count(Deed::KillPerson),
+                Outcome::Damage => self.score.count(Deed::HitCar),
+                Outcome::Wreck(_) => self.score.count(Deed::DestroyCar),
             }
             false
         });
         for car in &mut self.parked_cars {
             if car.burn_fuse(seconds) {
+                self.score.count(Deed::DestroyCar);
                 blasts.push(car.position + Vec3::Y * CAR_EXPLOSION_ELEVATION);
             }
         }
@@ -341,7 +347,11 @@ impl Viewer {
             moved |= car.advance(seconds);
         }
         for bystander in &mut self.bystanders {
+            let was_alive = bystander.is_alive();
             moved |= bystander.advance(seconds, &self.map, &self.parked_cars);
+            if was_alive && !bystander.is_alive() {
+                self.score.count(Deed::KillPerson);
+            }
         }
         if let Some(pedestrian) = &mut self.pedestrian {
             moved |= pedestrian.advance(seconds, &self.map, &self.parked_cars);
@@ -369,11 +379,8 @@ impl Viewer {
             self.explosions.push(Explosion::new(blast));
             for bystander in &mut self.bystanders {
                 let away = bystander.position - blast;
-                if bystander.is_alive()
-                    && away.length() < explosion::RADIUS
-                    && bystander.ignite(away.with_y(0.0).normalize_or(Vec3::Z))
-                {
-                    self.score.count_hit();
+                if bystander.is_alive() && away.length() < explosion::RADIUS {
+                    bystander.ignite(away.with_y(0.0).normalize_or(Vec3::Z));
                 }
             }
             for car in &mut self.parked_cars {

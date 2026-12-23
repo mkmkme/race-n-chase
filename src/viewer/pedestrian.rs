@@ -245,35 +245,31 @@ impl Pedestrian {
         (position - self.position).abs().cmplt(EXTENT).all()
     }
 
-    /// `direction` is where the bullet flies, with a length of 1. Returns whether they
-    /// would have lived on otherwise.
-    pub fn kill(&mut self, direction: Vec3) -> bool {
+    /// `direction` is where the bullet flies, with a length of 1.
+    pub fn kill(&mut self, direction: Vec3) {
         self.shot = Some(Shot {
             ago: 0.0,
             direction,
             is_flame: false,
         });
-        self.fire.is_none()
     }
 
     /// The same as [`Self::kill`], but the body burns.
-    pub fn kill_and_burn(&mut self, direction: Vec3) -> bool {
-        let is_new = self.kill(direction);
+    pub fn kill_and_burn(&mut self, direction: Vec3) {
+        self.kill(direction);
         self.fire.get_or_insert_with(Fire::on_person);
-        is_new
     }
 
     /// Set them on fire, which kills them after a while. Until then they run where
-    /// `direction` points. Returns whether they did not burn yet.
-    pub fn ignite(&mut self, direction: Vec3) -> bool {
+    /// `direction` points.
+    pub fn ignite(&mut self, direction: Vec3) {
         if self.fire.is_some() {
-            return false;
+            return;
         }
         self.fire = Some(Fire::on_person());
         self.rotation = direction.x.atan2(direction.z);
         self.walk = Some(Walk::Forwards);
         self.runs = true;
-        true
     }
 
     pub fn key_down(&mut self, key: KeyCode, repeat: bool) {

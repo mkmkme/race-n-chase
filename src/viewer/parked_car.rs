@@ -107,7 +107,7 @@ impl ParkedCar {
         self.fire.is_some() || self.fuse.is_some()
     }
 
-    fn is_wreck(&self) -> bool {
+    pub fn is_wreck(&self) -> bool {
         self.health == 0
     }
 
