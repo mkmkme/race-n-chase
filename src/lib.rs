@@ -5,5 +5,6 @@ pub mod gryparser;
 pub mod map;
 pub mod mission;
 pub mod slope;
+pub mod sound;
 pub mod style;
 pub mod tiles;

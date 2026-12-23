@@ -17,6 +17,7 @@ mod map_info;
 mod messages;
 mod quad_buffers;
 mod shader_pipeline;
+mod sound_dump;
 mod sprite_cache;
 mod spriteplayer;
 mod texture;
@@ -71,6 +72,15 @@ fn cli() -> Command {
             Command::new("font-dump")
                 .about("Dump font info")
                 .arg(arg!(<FILE> "Font file"))
+                .arg_required_else_help(true),
+        )
+        .subcommand(
+            Command::new("sound-dump")
+                .about("List the sounds of a file, or export them to WAV files")
+                .arg(arg!(<NAME> "Sound files without the extension, such as AUDIO/LEVEL001"))
+                .arg(
+                    arg!([DIR] "Directory to export to").value_parser(clap::value_parser!(PathBuf)),
+                )
                 .arg_required_else_help(true),
         )
         .subcommand(
@@ -134,6 +144,11 @@ fn main() -> MainResult {
         Some(("font-dump", sub_matches)) => {
             let path = sub_matches.get_one::<String>("FILE").expect("required");
             font_dump::run(path)
+        }
+        Some(("sound-dump", sub_matches)) => {
+            let name = sub_matches.get_one::<String>("NAME").expect("required");
+            let directory = sub_matches.get_one::<PathBuf>("DIR");
+            sound_dump::run(name, directory.map(PathBuf::as_path))
         }
         Some(("map-info", sub_matches)) => {
             let path = sub_matches.get_one::<String>("FILE").expect("required");
