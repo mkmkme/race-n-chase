@@ -15,6 +15,7 @@ use race_n_chase::map::Map;
 mod blood;
 mod bullet;
 mod camera;
+mod cash_label;
 mod city;
 mod city_assets;
 mod city_map;
@@ -46,6 +47,7 @@ use self::{
     blood::BloodPainter,
     bullet::{Bullet, Outcome},
     camera::{Camera, Flight, View},
+    cash_label::CashLabelPainter,
     city::City,
     city_assets::CityAssets,
     crowd::Crowd,
@@ -107,6 +109,7 @@ pub fn run(city: &str) -> MainResult {
             assets.font.clone(),
             assets.wanted_sprites,
         );
+        let cash_label_painter = CashLabelPainter::new(graphics.as_mut(), &assets.cash_font);
         let hud = Hud::new(
             graphics.as_mut(),
             assets.font,
@@ -150,6 +153,7 @@ pub fn run(city: &str) -> MainResult {
             pedestrian: None,
             score: Score::default(),
             score_painter,
+            cash_label_painter,
             view_before_pedestrian: View::TopDown,
             bystanders: Vec::new(),
             crowd: Crowd::default(),
@@ -209,6 +213,7 @@ struct Viewer {
     /// What the pedestrian has.
     score: Score,
     score_painter: ScorePainter,
+    cash_label_painter: CashLabelPainter,
     /// What to return to when the pedestrian is removed.
     view_before_pedestrian: View,
     /// Pedestrians who only stand around, or lie dead while the camera sees them.
@@ -320,22 +325,22 @@ impl Viewer {
             let blast = match outcome {
                 Outcome::Flying => return true,
                 Outcome::Wreck(position) => Some(position + Vec3::Y * CAR_EXPLOSION_ELEVATION),
-                Outcome::Hit | Outcome::Damage | Outcome::Gone => {
+                Outcome::Hit(_) | Outcome::Damage(_) | Outcome::Gone => {
                     is_rocket.then(|| bullet.position + Vec3::Y * EXPLOSION_ELEVATION)
                 }
             };
             blasts.extend(blast);
             match outcome {
                 Outcome::Flying | Outcome::Gone => {}
-                Outcome::Hit => self.score.count(Deed::KillPerson),
-                Outcome::Damage => self.score.count(Deed::HitCar),
-                Outcome::Wreck(_) => self.score.count(Deed::DestroyCar),
+                Outcome::Hit(position) => self.score.count(Deed::KillPerson, position),
+                Outcome::Damage(position) => self.score.count(Deed::HitCar, position),
+                Outcome::Wreck(position) => self.score.count(Deed::DestroyCar, position),
             }
             false
         });
         for car in &mut self.parked_cars {
             if car.burn_fuse(seconds) {
-                self.score.count(Deed::DestroyCar);
+                self.score.count(Deed::DestroyCar, car.position);
                 blasts.push(car.position + Vec3::Y * CAR_EXPLOSION_ELEVATION);
             }
         }
@@ -350,7 +355,7 @@ impl Viewer {
             let was_alive = bystander.is_alive();
             moved |= bystander.advance(seconds, &self.map, &self.parked_cars);
             if was_alive && !bystander.is_alive() {
-                self.score.count(Deed::KillPerson);
+                self.score.count(Deed::KillPerson, bystander.position);
             }
         }
         if let Some(pedestrian) = &mut self.pedestrian {
@@ -369,6 +374,7 @@ impl Viewer {
                         || sight.reaches(bystander.position, Vec3::splat(BODY_RADIUS)))
             });
         }
+        moved |= self.score.advance(seconds);
         moved |= self.grow_crowd(seconds);
         moved || !self.bullets.is_empty() || !self.explosions.is_empty()
     }
@@ -493,6 +499,12 @@ impl Viewer {
         for explosion in &self.explosions {
             self.explosion_painter
                 .draw(graphics, view_projection, explosion);
+        }
+        if self.pedestrian.is_some() {
+            for label in &self.score.labels {
+                self.cash_label_painter
+                    .draw(graphics, view_projection, label);
+            }
         }
         self.arrow_painter
             .draw(graphics, view_projection, &self.road_arrows);
@@ -697,6 +709,7 @@ impl Drop for Viewer {
         self.bullet_shape.delete(self.graphics.as_mut());
         self.bullet_painter.delete(self.graphics.as_mut());
         self.outline_painter.delete(self.graphics.as_mut());
+        self.cash_label_painter.delete(self.graphics.as_mut());
         self.score_painter.delete(self.graphics.as_mut());
         self.hud.delete(self.graphics.as_mut());
         self.lines.delete(self.graphics.as_mut());

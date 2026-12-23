@@ -51,10 +51,10 @@ impl Kind {
 pub enum Outcome {
     Flying,
     Gone,
-    /// It killed somebody.
-    Hit,
-    /// It hit a car, which can take more.
-    Damage,
+    /// It killed somebody at this position.
+    Hit(Vec3),
+    /// It hit the car at this position, which can take more.
+    Damage(Vec3),
     /// It was the last one that the car at this position could take.
     Wreck(Vec3),
 }
@@ -120,7 +120,7 @@ impl Bullet {
                         return Outcome::Gone;
                     }
                 }
-                return Outcome::Hit;
+                return Outcome::Hit(person.position);
             }
             if let Some(car) = cars.iter_mut().find(|car| car.is_at(self.position)) {
                 if car.is_wreck() {
@@ -133,7 +133,7 @@ impl Bullet {
                 return if is_destroyed {
                     Outcome::Wreck(car.position)
                 } else {
-                    Outcome::Damage
+                    Outcome::Damage(car.position)
                 };
             }
         }

@@ -1,9 +1,11 @@
+use glam::Vec3;
 use miniquad::RenderingBackend;
 use race_n_chase::{
     font::Font,
     style::{SpriteBitmap, SpriteType, Style, StyleError},
 };
 
+use super::cash_label::CashLabel;
 use crate::{
     font_renderer::FontRenderer,
     geometry::{Point, Rect, Size},
@@ -54,14 +56,24 @@ impl Deed {
 pub struct Score {
     cash: u32,
     wanted_level: u8,
+    /// From the oldest to the newest.
+    pub labels: Vec<CashLabel>,
 }
 
 impl Score {
-    pub fn count(&mut self, deed: Deed) {
+    /// `position` is where it was done, in blocks.
+    pub fn count(&mut self, deed: Deed, position: Vec3) {
         self.cash += deed.cash();
+        self.labels.push(CashLabel::new(deed.cash(), position));
         if deed == Deed::KillPerson {
             self.wanted_level = (self.wanted_level + 1).min(HIGHEST_WANTED_LEVEL);
         }
+    }
+
+    /// Go on for some seconds. Returns whether there are any labels.
+    pub fn advance(&mut self, seconds: f32) -> bool {
+        self.labels.retain_mut(|label| label.advance(seconds));
+        !self.labels.is_empty()
     }
 
     pub fn is_wanted(&self) -> bool {
