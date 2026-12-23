@@ -50,6 +50,8 @@ const ARMED_RUNNING_SPEED: f32 = 2.0;
 const RELOAD_TIME: f32 = 0.4;
 /// The same for the uzi, which is no faster than the gun in OpenGTA.
 const UZI_RELOAD_TIME: f32 = 0.1;
+/// The same for the flamethrower: short enough that its flames touch.
+const FLAME_RELOAD_TIME: f32 = 1.0 / 30.0;
 /// In radians per second, as in OpenGTA.
 const TURNING_SPEED: f32 = 200.0_f32.to_radians();
 
@@ -120,7 +122,8 @@ impl Weapon {
         match self {
             Self::None => None,
             Self::Uzi => Some(UZI_RELOAD_TIME),
-            Self::Gun | Self::Flamethrower | Self::RocketLauncher => Some(RELOAD_TIME),
+            Self::Flamethrower => Some(FLAME_RELOAD_TIME),
+            Self::Gun | Self::RocketLauncher => Some(RELOAD_TIME),
         }
     }
 
@@ -277,7 +280,8 @@ impl Pedestrian {
         self.reload_time += self.weapon.reload_time()?;
         let kind = match self.weapon {
             Weapon::RocketLauncher => bullet::Kind::Rocket,
-            _ => bullet::Kind::Bullet,
+            Weapon::Flamethrower => bullet::Kind::Flame,
+            Weapon::None | Weapon::Gun | Weapon::Uzi => bullet::Kind::Bullet,
         };
         Some(Bullet::new(kind, self.position, self.rotation))
     }

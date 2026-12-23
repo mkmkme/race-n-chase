@@ -21,6 +21,7 @@ mod city_map;
 mod city_mesh;
 mod crowd;
 mod explosion;
+mod flame;
 mod hud;
 mod keys;
 mod objects;
@@ -48,6 +49,7 @@ use self::{
     city_assets::CityAssets,
     crowd::Crowd,
     explosion::{Explosion, ExplosionPainter},
+    flame::FlamePainter,
     hud::Hud,
     objects::{Objects, WHOLE_ATLAS},
     overlay::{Overlay, OverlayPainter, ARROWS, FILLS, OUTLINES},
@@ -120,6 +122,7 @@ pub fn run(city: &str) -> MainResult {
         let bullet_painter = OverlayPainter::new(graphics.as_mut(), &FILLS);
         let bullet_shape = Overlay::shown(graphics.as_mut(), vec![Bullet::shape()], Bullet::COLOR);
         let rocket_painter = RocketPainter::new(graphics.as_mut(), assets.rocket_sprites);
+        let flame_painter = FlamePainter::new(graphics.as_mut(), assets.flame_sprites);
         let outline_painter = OverlayPainter::new(graphics.as_mut(), &OUTLINES);
         let arrow_painter = OverlayPainter::new(graphics.as_mut(), &ARROWS);
         let road_arrows = Overlay::hidden(road_arrows::build(&assets.map), Color::WHITE);
@@ -146,6 +149,7 @@ pub fn run(city: &str) -> MainResult {
             bullet_painter,
             bullet_shape,
             rocket_painter,
+            flame_painter,
             bullets: Vec::new(),
             explosion_painter,
             explosions: Vec::new(),
@@ -200,6 +204,7 @@ struct Viewer {
     bullet_painter: OverlayPainter,
     bullet_shape: Overlay,
     rocket_painter: RocketPainter,
+    flame_painter: FlamePainter,
     bullets: Vec<Bullet>,
     explosion_painter: ExplosionPainter,
     explosions: Vec<Explosion>,
@@ -439,6 +444,7 @@ impl Viewer {
                     &self.bullet_shape,
                 ),
                 bullet::Kind::Rocket => self.rocket_painter.draw(graphics, view_projection, bullet),
+                bullet::Kind::Flame => self.flame_painter.draw(graphics, view_projection, bullet),
             }
         }
         for explosion in &self.explosions {
@@ -642,6 +648,7 @@ impl Drop for Viewer {
         self.texture_borders.delete(self.graphics.as_mut());
         self.road_arrows.delete(self.graphics.as_mut());
         self.arrow_painter.delete(self.graphics.as_mut());
+        self.flame_painter.delete(self.graphics.as_mut());
         self.rocket_painter.delete(self.graphics.as_mut());
         self.bullet_shape.delete(self.graphics.as_mut());
         self.bullet_painter.delete(self.graphics.as_mut());

@@ -8,7 +8,7 @@ use race_n_chase::{
 use super::{
     blood,
     city_mesh::{self, Piece},
-    explosion, pedestrian,
+    explosion, flame, pedestrian,
     placed_objects::PlacedObjects,
     rocket,
     score::WantedSprites,
@@ -29,6 +29,7 @@ pub struct CityAssets {
     pub blood_sprites: SpriteSet,
     pub explosion_sprites: SpriteSet,
     pub rocket_sprites: SpriteSet,
+    pub flame_sprites: SpriteSet,
     pub wanted_sprites: WantedSprites,
     pub font: Font,
     /// Half as high as `font`.
@@ -60,6 +61,7 @@ impl CityAssets {
             blood_sprites: blood::load_sprites(&style)?,
             explosion_sprites: explosion::load_sprites(&style)?,
             rocket_sprites: rocket::load_sprites(&style)?,
+            flame_sprites: flame::load_sprites(&style)?,
             wanted_sprites: WantedSprites::new(&style)?,
             messages,
             font: load_font("F_MTEXT.FON")?,

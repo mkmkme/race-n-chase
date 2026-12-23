@@ -2,7 +2,7 @@ use glam::{Mat4, Quat, Vec3};
 use race_n_chase::map::Map;
 
 use super::{
-    obstacles,
+    flame, obstacles,
     parked_car::ParkedCar,
     pedestrian::{standing_height, Pedestrian},
     quad_mesh::{flat_quad, Quad, PIXELS_PER_BLOCK},
@@ -25,6 +25,26 @@ pub enum Kind {
     Bullet,
     /// Destroys cars at once, and explodes wherever it ends.
     Rocket,
+    /// Slower than a bullet and soon gone.
+    Flame,
+}
+
+impl Kind {
+    /// In blocks per second.
+    fn speed(self) -> f32 {
+        match self {
+            Self::Bullet | Self::Rocket => SPEED,
+            Self::Flame => flame::SPEED,
+        }
+    }
+
+    /// In seconds.
+    fn lifetime(self) -> f32 {
+        match self {
+            Self::Bullet | Self::Rocket => LIFETIME,
+            Self::Flame => flame::LIFETIME,
+        }
+    }
 }
 
 /// What became of a bullet.
@@ -56,13 +76,13 @@ impl Bullet {
             kind,
             position,
             rotation,
-            time_left: LIFETIME,
+            time_left: kind.lifetime(),
         }
     }
 
     /// For how many seconds it has been there.
     pub fn age(&self) -> f32 {
-        LIFETIME - self.time_left
+        self.kind.lifetime() - self.time_left
     }
 
     /// Fly on for some seconds, up to a wall, a car or somebody alive, who is killed.
@@ -73,7 +93,7 @@ impl Bullet {
         people: &mut [Pedestrian],
         cars: &mut [ParkedCar],
     ) -> Outcome {
-        let distance = seconds.min(self.time_left) * SPEED;
+        let distance = seconds.min(self.time_left) * self.kind.speed();
         self.time_left -= seconds;
         let steps = (distance / LONGEST_STEP).ceil();
         let direction = Vec3::new(self.rotation.sin(), 0.0, self.rotation.cos());
@@ -94,7 +114,7 @@ impl Bullet {
             }
             if let Some(car) = cars.iter_mut().find(|car| car.is_at(self.position)) {
                 let is_destroyed = match self.kind {
-                    Kind::Bullet => car.take_bullet(),
+                    Kind::Bullet | Kind::Flame => car.take_bullet(),
                     Kind::Rocket => car.destroy(),
                 };
                 return if is_destroyed {
