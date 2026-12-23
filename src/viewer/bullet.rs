@@ -111,7 +111,8 @@ impl Bullet {
                 .find(|person| person.is_alive() && person.is_at(self.position));
             if let Some(person) = hit {
                 let is_new = match self.kind {
-                    Kind::Bullet | Kind::Rocket => person.kill(direction),
+                    Kind::Bullet => person.kill(direction),
+                    Kind::Rocket => person.kill_and_burn(direction),
                     Kind::Flame => person.ignite(direction),
                 };
                 return if is_new { Outcome::Hit } else { Outcome::Gone };

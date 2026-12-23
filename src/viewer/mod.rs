@@ -358,7 +358,8 @@ impl Viewer {
         moved || !self.bullets.is_empty() || !self.explosions.is_empty()
     }
 
-    /// Set off explosions that kill whoever is near and destroy cars, which explode too.
+    /// Set off explosions that set whoever is near on fire and destroy cars, which
+    /// explode too.
     fn blow_up(&mut self, mut blasts: Vec<Vec3>) {
         while let Some(blast) = blasts.pop() {
             self.explosions.push(Explosion::new(blast));
@@ -366,7 +367,7 @@ impl Viewer {
                 let away = bystander.position - blast;
                 if bystander.is_alive()
                     && away.length() < explosion::RADIUS
-                    && bystander.kill(away.with_y(0.0).normalize_or(Vec3::Z))
+                    && bystander.ignite(away.with_y(0.0).normalize_or(Vec3::Z))
                 {
                     self.score.count_hit();
                 }

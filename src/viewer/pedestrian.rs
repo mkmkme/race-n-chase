@@ -256,6 +256,13 @@ impl Pedestrian {
         self.fire.is_none()
     }
 
+    /// The same as [`Self::kill`], but the body burns.
+    pub fn kill_and_burn(&mut self, direction: Vec3) -> bool {
+        let is_new = self.kill(direction);
+        self.fire.get_or_insert_with(Fire::on_person);
+        is_new
+    }
+
     /// Set them on fire, which kills them after a while. Until then they run where
     /// `direction` points. Returns whether they did not burn yet.
     pub fn ignite(&mut self, direction: Vec3) -> bool {
