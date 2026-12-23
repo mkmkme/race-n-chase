@@ -43,16 +43,18 @@ pub enum Effect {
     Flamethrower,
     RocketLauncher,
     BulletHitsCar,
+    CarFire,
 }
 
 impl Effect {
     /// In the order of their declaration.
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 6] = [
         Self::Gun,
         Self::MachineGun,
         Self::Flamethrower,
         Self::RocketLauncher,
         Self::BulletHitsCar,
+        Self::CarFire,
     ];
 
     /// Which of the city's sounds it is.
@@ -63,7 +65,13 @@ impl Effect {
             Self::Flamethrower => 35,
             Self::RocketLauncher => 36,
             Self::BulletHitsCar => 43,
+            Self::CarFire => 75,
         }
+    }
+
+    /// Whether it goes on for as long as it is asked for.
+    fn is_continuous(self) -> bool {
+        matches!(self, Self::CarFire)
     }
 
     /// How fast to play it this time. Only shots differ from each other.
@@ -72,7 +80,16 @@ impl Effect {
             Self::Gun | Self::MachineGun | Self::Flamethrower | Self::RocketLauncher => {
                 random_pitch()
             }
-            Self::BulletHitsCar => 1.0,
+            Self::BulletHitsCar | Self::CarFire => 1.0,
+        }
+    }
+
+    /// How loud it is right next to who hears it, from 0 to 1.
+    fn loudness(self) -> f32 {
+        match self {
+            // About half as loud as a hit in a recording of the original game.
+            Self::CarFire => 0.5,
+            _ => 1.0,
         }
     }
 }
@@ -164,9 +181,10 @@ impl SoundPlayer {
         Self(sender)
     }
 
-    /// `distance` is how far away it is from who hears it, in blocks.
+    /// `distance` is how far away it is from who hears it, in blocks. A continuous
+    /// sound has to be played in each frame while it lasts.
     pub fn play(&self, effect: Effect, distance: f32) {
-        let loudness = 1.0 - distance / HEARING_DISTANCE;
+        let loudness = effect.loudness() * (1.0 - distance / HEARING_DISTANCE);
         if loudness > 0.0 {
             // Without an output nobody listens, which has been logged.
             let _ = self.0.send(Request { effect, loudness });
@@ -175,22 +193,33 @@ impl SoundPlayer {
 }
 
 /// Play what comes in until the sender is gone. An effect that still plays starts
-/// anew, as in the original game.
+/// anew, as in the original game, unless it is continuous.
 fn play_effects(requests: &Receiver<Request>, clips: &EffectClips) -> Result<(), DeviceSinkError> {
     while let Ok(first) = requests.recv() {
         let output = open_output()?;
         // Dropping a player stops its sound.
-        let mut players = Effect::ALL.map(|_| None);
+        let mut players: [Option<Player>; Effect::ALL.len()] = Effect::ALL.map(|_| None);
         let mut next = Ok(first);
         let mut closing_time = Instant::now();
         while let Ok(Request { effect, loudness }) = next {
             let clip = clips.get(effect);
             closing_time = closing_time.max(Instant::now() + clip.duration() + LINGERING_TIME);
-            let (player, sound) = Player::new();
-            player.append(clip.clone().speed(effect.pitch()));
-            player.set_volume(loudness);
-            output.mixer().add(sound);
-            players[effect as usize] = Some(player);
+            match &players[effect as usize] {
+                Some(player) if effect.is_continuous() => {
+                    player.set_volume(loudness);
+                    // Have the next round ready before this one ends.
+                    if player.len() < 2 {
+                        player.append(clip.clone());
+                    }
+                }
+                _ => {
+                    let (player, sound) = Player::new();
+                    player.append(clip.clone().speed(effect.pitch()));
+                    player.set_volume(loudness);
+                    output.mixer().add(sound);
+                    players[effect as usize] = Some(player);
+                }
+            }
             next = requests.recv_timeout(closing_time.saturating_duration_since(Instant::now()));
         }
     }

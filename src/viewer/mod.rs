@@ -372,6 +372,11 @@ impl Viewer {
         for car in &mut self.parked_cars {
             moved |= car.advance(seconds);
         }
+        let burning_cars = self.parked_cars.iter().filter(|car| car.fire.is_some());
+        let distances = burning_cars.map(|car| car.distance(ear));
+        if let Some(distance) = distances.min_by(f32::total_cmp) {
+            self.sound_player.play(Effect::CarFire, distance);
+        }
         for bystander in &mut self.bystanders {
             let was_alive = bystander.is_alive();
             moved |= bystander.advance(seconds, &self.map, &self.parked_cars);
