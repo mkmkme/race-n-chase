@@ -48,7 +48,7 @@ pub use self::keys::keys_help;
 use self::{
     blood::BloodPainter,
     bullet::{Bullet, Outcome},
-    camera::{Camera, Flight, View},
+    camera::{Camera, Flight, Sight, View},
     cash_label::CashLabelPainter,
     city::City,
     city_assets::CityAssets,
@@ -79,7 +79,8 @@ pub const CITIES: [&str; 3] = ["NYC", "SANB", "MIAMI"];
 const INITIAL_POSITION: Vec3 = Vec3::new(12.0, 12.0, 20.0);
 /// Above the middle of the city, high enough to see all of it, as in OpenGTA.
 const OVERVIEW_POSITION: Vec3 = Vec3::new(128.0, 230.0, 128.0);
-/// How far a dead body reaches from its middle at most, in blocks.
+/// How far somebody reaches from their middle at most, in blocks. The dead take up
+/// the most room.
 const BODY_RADIUS: f32 = 0.5;
 /// How far an explosion is above the pedestrian or rocket, in blocks, as in OpenGTA.
 const EXPLOSION_ELEVATION: f32 = 0.2;
@@ -372,9 +373,9 @@ impl Viewer {
                     && (bystander.is_alive()
                         || sight.reaches(bystander.position, Vec3::splat(BODY_RADIUS)))
             });
+            moved |= self.grow_crowd(seconds, &sight);
         }
         moved |= self.score.advance(seconds);
-        moved |= self.grow_crowd(seconds);
         moved || !self.bullets.is_empty() || !self.explosions.is_empty()
     }
 
@@ -398,14 +399,18 @@ impl Viewer {
 
     /// Let somebody else come after a while if there are a few already. Returns
     /// whether that goes on.
-    fn grow_crowd(&mut self, seconds: f32) -> bool {
+    fn grow_crowd(&mut self, seconds: f32, sight: &Sight) -> bool {
         let size = self.bystanders.len() + usize::from(self.pedestrian.is_some());
         if !Crowd::grows(size) {
             return false;
         }
-        let place = self
-            .crowd
-            .advance(seconds, &self.map, self.camera.position, &self.bystanders);
+        let place = self.crowd.advance(
+            seconds,
+            &self.map,
+            self.camera.position,
+            sight,
+            &self.bystanders,
+        );
         if let Some(place) = place {
             let mut bystander = self.pedestrian_below(place);
             bystander.rotation = random_rotation();

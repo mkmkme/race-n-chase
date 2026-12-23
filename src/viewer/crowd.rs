@@ -1,7 +1,7 @@
 use glam::Vec3;
 use race_n_chase::map::{BlockKind, Map};
 
-use super::{pedestrian::Pedestrian, random_below};
+use super::{camera::Sight, pedestrian::Pedestrian, random_below, BODY_RADIUS};
 
 /// How many pedestrians it takes for more to come, as in OpenGTA.
 const SMALLEST: usize = 3;
@@ -32,12 +32,13 @@ impl Crowd {
     }
 
     /// Wait for some seconds. Returns where the next one comes if it is time: on
-    /// pavement around the camera where nobody is yet.
+    /// pavement around the camera, where nobody is yet and out of sight.
     pub fn advance(
         &mut self,
         seconds: f32,
         map: &Map,
         camera: Vec3,
+        sight: &Sight,
         people: &[Pedestrian],
     ) -> Option<Vec3> {
         self.waited += seconds;
@@ -47,9 +48,10 @@ impl Crowd {
         self.waited = 0.0;
         let mut places: Vec<_> = pavement_around(map, camera)
             .filter(|place| {
-                !people
-                    .iter()
-                    .any(|person| person.position.with_y(place.y) == *place)
+                !sight.reaches(*place, Vec3::splat(BODY_RADIUS))
+                    && !people
+                        .iter()
+                        .any(|person| person.position.with_y(place.y) == *place)
             })
             .collect();
         (!places.is_empty()).then(|| places.swap_remove(random_below(places.len())))
