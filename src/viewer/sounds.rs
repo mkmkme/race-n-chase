@@ -9,7 +9,9 @@ use std::{
 };
 
 use race_n_chase::sound::Sound;
-use rodio::{ChannelCount, DeviceSinkBuilder, DeviceSinkError, MixerDeviceSink, Sample, Source};
+use rodio::{
+    ChannelCount, DeviceSinkBuilder, DeviceSinkError, MixerDeviceSink, Player, Sample, Source,
+};
 use thiserror::Error;
 
 use super::random_below;
@@ -139,16 +141,22 @@ impl SoundPlayer {
     }
 }
 
-/// Play what comes in until the sender is gone.
+/// Play what comes in until the sender is gone. An effect that still plays starts
+/// anew, as in the original game.
 fn play_effects(effects: &Receiver<Effect>, clips: &EffectClips) -> Result<(), DeviceSinkError> {
     while let Ok(first) = effects.recv() {
         let output = open_output()?;
+        // Dropping a player stops its sound.
+        let mut players = Effect::ALL.map(|_| None);
         let mut next = Ok(first);
         let mut closing_time = Instant::now();
         while let Ok(effect) = next {
             let clip = clips.get(effect);
             closing_time = closing_time.max(Instant::now() + clip.duration() + LINGERING_TIME);
-            output.mixer().add(clip.clone().speed(random_pitch()));
+            let (player, sound) = Player::new();
+            player.append(clip.clone().speed(random_pitch()));
+            output.mixer().add(sound);
+            players[effect as usize] = Some(player);
             next = effects.recv_timeout(closing_time.saturating_duration_since(Instant::now()));
         }
     }
