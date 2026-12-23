@@ -404,7 +404,14 @@ impl Pedestrian {
         if let Some(shot) = self.shot {
             return Weapon::ALL.len() * Poses::COUNT + self.dying_sprite(shot);
         }
-        let standing = self.weapon as usize * Poses::COUNT;
+        // As in the original game, the weapon only shows while they shoot. The time to
+        // reload counts too, or a single shot would hardly show it.
+        let weapon = if self.shoots || self.reload_time > 0.0 {
+            self.weapon
+        } else {
+            Weapon::None
+        };
+        let standing = weapon as usize * Poses::COUNT;
         if self.walk.is_none() {
             return standing;
         }
