@@ -17,6 +17,9 @@ const QUARTERS: [Vec3; 4] = [
     Vec3::new(0.5, 0.0, 0.5),
 ];
 
+/// How far an explosion reaches, in blocks: half of how wide its pictures are.
+pub const RADIUS: f32 = 1.0;
+
 pub struct Explosion {
     /// In blocks: x goes east, y up and z south.
     position: Vec3,

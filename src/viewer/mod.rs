@@ -289,6 +289,7 @@ impl Viewer {
 
     /// Move on by some seconds. Returns whether anything did move.
     fn advance(&mut self, seconds: f32) -> bool {
+        let mut blasts = Vec::new();
         self.bullets.retain_mut(|bullet| {
             let outcome = bullet.advance(
                 seconds,
@@ -296,18 +297,19 @@ impl Viewer {
                 &mut self.bystanders,
                 &mut self.parked_cars,
             );
-            let explosion = match outcome {
+            let blast = match outcome {
                 Outcome::Flying => return true,
                 Outcome::Wreck(position) => Some(position + Vec3::Y * CAR_EXPLOSION_ELEVATION),
                 Outcome::Hit | Outcome::Gone => (bullet.kind == bullet::Kind::Rocket)
                     .then(|| bullet.position + Vec3::Y * EXPLOSION_ELEVATION),
             };
-            self.explosions.extend(explosion.map(Explosion::new));
+            blasts.extend(blast);
             if matches!(outcome, Outcome::Hit) {
                 self.score.count_hit();
             }
             false
         });
+        self.blow_up(blasts);
         self.explosions
             .retain_mut(|explosion| explosion.advance(seconds));
         let mut moved = false;
@@ -332,6 +334,25 @@ impl Viewer {
         }
         moved |= self.grow_crowd(seconds);
         moved || !self.bullets.is_empty() || !self.explosions.is_empty()
+    }
+
+    /// Set off explosions that kill whoever is near and destroy cars, which explode too.
+    fn blow_up(&mut self, mut blasts: Vec<Vec3>) {
+        while let Some(blast) = blasts.pop() {
+            self.explosions.push(Explosion::new(blast));
+            for bystander in &mut self.bystanders {
+                let away = bystander.position - blast;
+                if bystander.is_alive() && away.length() < explosion::RADIUS {
+                    bystander.kill(away.with_y(0.0).normalize_or(Vec3::Z));
+                    self.score.count_hit();
+                }
+            }
+            for car in &mut self.parked_cars {
+                if car.distance(blast) < explosion::RADIUS && car.destroy() {
+                    blasts.push(car.position + Vec3::Y * CAR_EXPLOSION_ELEVATION);
+                }
+            }
+        }
     }
 
     /// Let somebody else come after a while if there are a few already. Returns

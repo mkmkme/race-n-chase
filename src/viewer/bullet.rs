@@ -95,7 +95,7 @@ impl Bullet {
             if let Some(car) = cars.iter_mut().find(|car| car.is_at(self.position)) {
                 let is_destroyed = match self.kind {
                     Kind::Bullet => car.take_bullet(),
-                    Kind::Rocket => car.take_rocket(),
+                    Kind::Rocket => car.destroy(),
                 };
                 return if is_destroyed {
                     Outcome::Wreck(car.position)

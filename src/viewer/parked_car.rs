@@ -46,13 +46,19 @@ impl ParkedCar {
         self.to_local(position).abs().cmplt(self.half_size).all()
     }
 
+    /// How far the car is from `position`, in blocks.
+    pub fn distance(&self, position: Vec3) -> f32 {
+        let outside = self.to_local(position).abs() - self.half_size;
+        outside.max(Vec3::ZERO).length()
+    }
+
     /// Returns whether that turned the car into a wreck.
     pub fn take_bullet(&mut self) -> bool {
         self.lose_health(HEALTH_PER_BULLET)
     }
 
     /// Returns whether that turned the car into a wreck.
-    pub fn take_rocket(&mut self) -> bool {
+    pub fn destroy(&mut self) -> bool {
         self.lose_health(self.health)
     }
 
