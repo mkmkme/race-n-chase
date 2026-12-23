@@ -318,8 +318,16 @@ impl Viewer {
         Pedestrian::below(position, &self.map, outfit)
     }
 
+    /// Where sounds are heard: the pedestrian hears them, or else the camera.
+    fn ear(&self) -> Vec3 {
+        self.pedestrian
+            .as_ref()
+            .map_or(self.camera.position, |pedestrian| pedestrian.position)
+    }
+
     /// Move on by some seconds. Returns whether anything did move.
     fn advance(&mut self, seconds: f32) -> bool {
+        let ear = self.ear();
         let mut blasts = Vec::new();
         self.bullets.retain_mut(|bullet| {
             let outcome = bullet.advance(
@@ -340,7 +348,8 @@ impl Viewer {
             if bullet.kind == bullet::Kind::Bullet
                 && matches!(outcome, Outcome::Damage(_) | Outcome::Wreck(_))
             {
-                self.sound_player.play(Effect::BulletHitsCar);
+                let distance = bullet.position.distance(ear);
+                self.sound_player.play(Effect::BulletHitsCar, distance);
             }
             match outcome {
                 Outcome::Flying | Outcome::Gone => {}
@@ -375,7 +384,7 @@ impl Viewer {
             if let Some(bullet) = pedestrian.shoot() {
                 self.bullets.push(bullet);
                 if let Some(effect) = pedestrian.shot_effect() {
-                    self.sound_player.play(effect);
+                    self.sound_player.play(effect, 0.0);
                 }
             }
             let above = pedestrian.position + Vec3::Y * HEIGHT_ABOVE_PEDESTRIAN;

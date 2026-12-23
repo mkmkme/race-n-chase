@@ -21,6 +21,9 @@ const VOLUME: f32 = 0.5;
 /// How much faster or slower a shot may sound, as measured in a recording of the
 /// original game.
 const PITCH_VARIATION: f32 = 0.125;
+/// From how far away a sound can be heard, in blocks. A guess: it is a bit further
+/// than the camera above a pedestrian sees.
+const HEARING_DISTANCE: f32 = 10.0;
 /// How long the output stays open after the last sound. It uses the CPU even while
 /// it is silent, but the first sound after opening it comes late.
 const LINGERING_TIME: Duration = Duration::from_secs(10);
@@ -140,44 +143,55 @@ impl EffectClips {
     }
 }
 
+struct Request {
+    effect: Effect,
+    /// From 0 to 1.
+    loudness: f32,
+}
+
 /// Plays sounds on a thread of its own, because opening and closing the output
 /// takes several frames.
-pub struct SoundPlayer(Sender<Effect>);
+pub struct SoundPlayer(Sender<Request>);
 
 impl SoundPlayer {
     pub fn new(clips: EffectClips) -> Self {
-        let (sender, effects) = mpsc::channel();
+        let (sender, requests) = mpsc::channel();
         thread::spawn(move || {
-            if let Err(error) = play_effects(&effects, &clips) {
+            if let Err(error) = play_effects(&requests, &clips) {
                 warn!("cannot play sounds: {error}");
             }
         });
         Self(sender)
     }
 
-    pub fn play(&self, effect: Effect) {
-        // Without an output nobody listens, which has been logged.
-        let _ = self.0.send(effect);
+    /// `distance` is how far away it is from who hears it, in blocks.
+    pub fn play(&self, effect: Effect, distance: f32) {
+        let loudness = 1.0 - distance / HEARING_DISTANCE;
+        if loudness > 0.0 {
+            // Without an output nobody listens, which has been logged.
+            let _ = self.0.send(Request { effect, loudness });
+        }
     }
 }
 
 /// Play what comes in until the sender is gone. An effect that still plays starts
 /// anew, as in the original game.
-fn play_effects(effects: &Receiver<Effect>, clips: &EffectClips) -> Result<(), DeviceSinkError> {
-    while let Ok(first) = effects.recv() {
+fn play_effects(requests: &Receiver<Request>, clips: &EffectClips) -> Result<(), DeviceSinkError> {
+    while let Ok(first) = requests.recv() {
         let output = open_output()?;
         // Dropping a player stops its sound.
         let mut players = Effect::ALL.map(|_| None);
         let mut next = Ok(first);
         let mut closing_time = Instant::now();
-        while let Ok(effect) = next {
+        while let Ok(Request { effect, loudness }) = next {
             let clip = clips.get(effect);
             closing_time = closing_time.max(Instant::now() + clip.duration() + LINGERING_TIME);
             let (player, sound) = Player::new();
             player.append(clip.clone().speed(effect.pitch()));
+            player.set_volume(loudness);
             output.mixer().add(sound);
             players[effect as usize] = Some(player);
-            next = effects.recv_timeout(closing_time.saturating_duration_since(Instant::now()));
+            next = requests.recv_timeout(closing_time.saturating_duration_since(Instant::now()));
         }
     }
     Ok(())
