@@ -43,6 +43,8 @@ const RUNNING_SPEED: f32 = 1.5;
 const ARMED_RUNNING_SPEED: f32 = 2.0;
 /// How long it takes until they can shoot again, in seconds, as in OpenGTA.
 const RELOAD_TIME: f32 = 0.4;
+/// The same for the uzi, which is no faster than the gun in OpenGTA.
+const UZI_RELOAD_TIME: f32 = 0.1;
 /// In radians per second, as in OpenGTA.
 const TURNING_SPEED: f32 = 200.0_f32.to_radians();
 
@@ -108,6 +110,15 @@ impl Weapon {
         }
     }
 
+    /// How long it takes until it can shoot again, in seconds, if it can at all.
+    fn reload_time(self) -> Option<f32> {
+        match self {
+            Self::None => None,
+            Self::Uzi => Some(UZI_RELOAD_TIME),
+            Self::Gun | Self::Flamethrower | Self::RocketLauncher => Some(RELOAD_TIME),
+        }
+    }
+
     fn poses(self) -> Poses {
         let (standing, walking, running) = match self {
             Self::None => (98, 0, 8),
@@ -164,7 +175,8 @@ pub struct Pedestrian {
     runs: bool,
     weapon: Weapon,
     shoots: bool,
-    /// How many seconds they cannot shoot for.
+    /// How many seconds they cannot shoot for. Below zero, it is how long they could
+    /// have shot already, up to a frame.
     reload_time: f32,
     /// Which of the outfits of [`load_sprites`] they wear.
     pub outfit: usize,
@@ -253,10 +265,11 @@ impl Pedestrian {
 
     /// Shoot if they are about to and can. The bullet is for the caller to move.
     pub fn shoot(&mut self) -> Option<Bullet> {
-        if !self.shoots || self.weapon == Weapon::None || self.reload_time > 0.0 {
+        if !self.shoots || self.reload_time > 0.0 {
             return None;
         }
-        self.reload_time = RELOAD_TIME;
+        // Take off what the last frame was too long, or the uzi gets slower.
+        self.reload_time += self.weapon.reload_time()?;
         Some(Bullet::new(self.position, self.rotation))
     }
 
@@ -293,7 +306,7 @@ impl Pedestrian {
             self.walked = 0.0;
         }
         self.follow_ground(seconds, map);
-        self.reload_time = (self.reload_time - seconds).max(0.0);
+        self.reload_time = (self.reload_time - seconds).max(-seconds);
         self.walk.is_some()
             || self.turn.is_some()
             || self.fall_speed.is_some()
