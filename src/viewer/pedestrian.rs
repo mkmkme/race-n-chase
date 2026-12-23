@@ -7,7 +7,12 @@ use race_n_chase::{
     style::{SpriteType, Style, StyleError},
 };
 
-use super::{bullet::Bullet, obstacles, parked_car::ParkedCar, sprite_painter::SpriteSet};
+use super::{
+    bullet::{self, Bullet},
+    obstacles,
+    parked_car::ParkedCar,
+    sprite_painter::SpriteSet,
+};
 
 /// How many sprites a step to the left and one to the right take. OpenGTA leaves
 /// out the last one, although the second half mirrors the first.
@@ -270,7 +275,11 @@ impl Pedestrian {
         }
         // Take off what the last frame was too long, or the uzi gets slower.
         self.reload_time += self.weapon.reload_time()?;
-        Some(Bullet::new(self.position, self.rotation))
+        let kind = match self.weapon {
+            Weapon::RocketLauncher => bullet::Kind::Rocket,
+            _ => bullet::Kind::Bullet,
+        };
+        Some(Bullet::new(kind, self.position, self.rotation))
     }
 
     /// Walk, turn, fall and reload for some seconds, or die. Returns whether there

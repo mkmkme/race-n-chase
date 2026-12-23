@@ -48,8 +48,17 @@ impl ParkedCar {
 
     /// Returns whether that turned the car into a wreck.
     pub fn take_bullet(&mut self) -> bool {
+        self.lose_health(HEALTH_PER_BULLET)
+    }
+
+    /// Returns whether that turned the car into a wreck.
+    pub fn take_rocket(&mut self) -> bool {
+        self.lose_health(self.health)
+    }
+
+    fn lose_health(&mut self, loss: u8) -> bool {
         let was_wreck = self.is_wreck();
-        self.health = self.health.saturating_sub(HEALTH_PER_BULLET);
+        self.health = self.health.saturating_sub(loss);
         self.is_wreck() && !was_wreck
     }
 

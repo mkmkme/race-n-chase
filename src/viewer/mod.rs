@@ -32,6 +32,7 @@ mod pedestrian_painter;
 mod placed_objects;
 mod quad_mesh;
 mod road_arrows;
+mod rocket;
 mod score;
 mod sprite_atlas;
 mod sprite_painter;
@@ -54,6 +55,7 @@ use self::{
     pedestrian::Pedestrian,
     pedestrian_painter::PedestrianPainter,
     placed_objects::PlacedObjects,
+    rocket::RocketPainter,
     score::{Score, ScorePainter},
     tile_animations::TileAnimations,
 };
@@ -71,7 +73,7 @@ const INITIAL_POSITION: Vec3 = Vec3::new(12.0, 12.0, 20.0);
 const OVERVIEW_POSITION: Vec3 = Vec3::new(128.0, 230.0, 128.0);
 /// How far a dead body reaches from its middle at most, in blocks.
 const BODY_RADIUS: f32 = 0.5;
-/// How far an explosion is above the pedestrian, in blocks, as in OpenGTA.
+/// How far an explosion is above the pedestrian or rocket, in blocks, as in OpenGTA.
 const EXPLOSION_ELEVATION: f32 = 0.2;
 /// How far the explosion of a car is above it, in blocks, as in OpenGTA.
 const CAR_EXPLOSION_ELEVATION: f32 = 0.1;
@@ -117,6 +119,7 @@ pub fn run(city: &str) -> MainResult {
         let explosion_painter = ExplosionPainter::new(graphics.as_mut(), assets.explosion_sprites);
         let bullet_painter = OverlayPainter::new(graphics.as_mut(), &FILLS);
         let bullet_shape = Overlay::shown(graphics.as_mut(), vec![Bullet::shape()], Bullet::COLOR);
+        let rocket_painter = RocketPainter::new(graphics.as_mut(), assets.rocket_sprites);
         let outline_painter = OverlayPainter::new(graphics.as_mut(), &OUTLINES);
         let arrow_painter = OverlayPainter::new(graphics.as_mut(), &ARROWS);
         let road_arrows = Overlay::hidden(road_arrows::build(&assets.map), Color::WHITE);
@@ -142,6 +145,7 @@ pub fn run(city: &str) -> MainResult {
             crowd: Crowd::default(),
             bullet_painter,
             bullet_shape,
+            rocket_painter,
             bullets: Vec::new(),
             explosion_painter,
             explosions: Vec::new(),
@@ -195,6 +199,7 @@ struct Viewer {
     crowd: Crowd,
     bullet_painter: OverlayPainter,
     bullet_shape: Overlay,
+    rocket_painter: RocketPainter,
     bullets: Vec<Bullet>,
     explosion_painter: ExplosionPainter,
     explosions: Vec<Explosion>,
@@ -285,24 +290,23 @@ impl Viewer {
     /// Move on by some seconds. Returns whether anything did move.
     fn advance(&mut self, seconds: f32) -> bool {
         self.bullets.retain_mut(|bullet| {
-            match bullet.advance(
+            let outcome = bullet.advance(
                 seconds,
                 &self.map,
                 &mut self.bystanders,
                 &mut self.parked_cars,
-            ) {
-                Outcome::Flying => true,
-                Outcome::Gone => false,
-                Outcome::Hit => {
-                    self.score.count_hit();
-                    false
-                }
-                Outcome::Wreck(position) => {
-                    let position = position + Vec3::Y * CAR_EXPLOSION_ELEVATION;
-                    self.explosions.push(Explosion::new(position));
-                    false
-                }
+            );
+            let explosion = match outcome {
+                Outcome::Flying => return true,
+                Outcome::Wreck(position) => Some(position + Vec3::Y * CAR_EXPLOSION_ELEVATION),
+                Outcome::Hit | Outcome::Gone => (bullet.kind == bullet::Kind::Rocket)
+                    .then(|| bullet.position + Vec3::Y * EXPLOSION_ELEVATION),
+            };
+            self.explosions.extend(explosion.map(Explosion::new));
+            if matches!(outcome, Outcome::Hit) {
+                self.score.count_hit();
             }
+            false
         });
         self.explosions
             .retain_mut(|explosion| explosion.advance(seconds));
@@ -407,9 +411,14 @@ impl Viewer {
                 .draw(graphics, view_projection, bystander);
         }
         for bullet in &self.bullets {
-            let transform = view_projection * bullet.transform();
-            self.bullet_painter
-                .draw(graphics, transform, &self.bullet_shape);
+            match bullet.kind {
+                bullet::Kind::Bullet => self.bullet_painter.draw(
+                    graphics,
+                    view_projection * bullet.transform(),
+                    &self.bullet_shape,
+                ),
+                bullet::Kind::Rocket => self.rocket_painter.draw(graphics, view_projection, bullet),
+            }
         }
         for explosion in &self.explosions {
             self.explosion_painter
@@ -612,6 +621,7 @@ impl Drop for Viewer {
         self.texture_borders.delete(self.graphics.as_mut());
         self.road_arrows.delete(self.graphics.as_mut());
         self.arrow_painter.delete(self.graphics.as_mut());
+        self.rocket_painter.delete(self.graphics.as_mut());
         self.bullet_shape.delete(self.graphics.as_mut());
         self.bullet_painter.delete(self.graphics.as_mut());
         self.outline_painter.delete(self.graphics.as_mut());

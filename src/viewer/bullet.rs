@@ -20,6 +20,13 @@ const LIFETIME: f32 = 1.0;
 /// rise as much, and [`standing_height`] looks no further up.
 const LONGEST_STEP: f32 = 0.1;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Bullet,
+    /// Destroys cars at once, and explodes wherever it ends.
+    Rocket,
+}
+
 /// What became of a bullet.
 pub enum Outcome {
     Flying,
@@ -31,10 +38,11 @@ pub enum Outcome {
 }
 
 pub struct Bullet {
+    pub kind: Kind,
     /// In blocks: x goes east, y up and z south.
-    position: Vec3,
+    pub position: Vec3,
     /// Counterclockwise from south, as seen from above, in radians.
-    rotation: f32,
+    pub rotation: f32,
     /// In seconds.
     time_left: f32,
 }
@@ -43,12 +51,18 @@ impl Bullet {
     /// As in OpenGTA.
     pub const COLOR: Color = Color::gray(0.2);
 
-    pub fn new(position: Vec3, rotation: f32) -> Self {
+    pub fn new(kind: Kind, position: Vec3, rotation: f32) -> Self {
         Self {
+            kind,
             position,
             rotation,
             time_left: LIFETIME,
         }
+    }
+
+    /// For how many seconds it has been there.
+    pub fn age(&self) -> f32 {
+        LIFETIME - self.time_left
     }
 
     /// Fly on for some seconds, up to a wall, a car or somebody alive, who is killed.
@@ -79,7 +93,11 @@ impl Bullet {
                 return Outcome::Hit;
             }
             if let Some(car) = cars.iter_mut().find(|car| car.is_at(self.position)) {
-                return if car.take_bullet() {
+                let is_destroyed = match self.kind {
+                    Kind::Bullet => car.take_bullet(),
+                    Kind::Rocket => car.take_rocket(),
+                };
+                return if is_destroyed {
                     Outcome::Wreck(car.position)
                 } else {
                     Outcome::Gone
