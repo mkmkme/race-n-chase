@@ -28,6 +28,10 @@ const DYING: [u16; 4] = [38, 39, 41, 42];
 const DYING_SPEED: f32 = 6.0;
 /// How long the longer of the two falls takes, in seconds.
 const DYING_TIME: f32 = 2.0 / DYING_SPEED;
+/// The pedestrian sprites of somebody who stands and punches.
+const PUNCHING: [u16; 6] = [50, 51, 52, 53, 54, 55];
+/// The first sprite of the cycle of somebody who runs and punches.
+const RUNNING_PUNCH: u16 = 181;
 /// How long somebody on fire lives, in seconds. About as long as in the original game.
 const BURNING_TIME: f32 = 3.0;
 /// How many sprites are shown per second, as in OpenGTA.
@@ -54,6 +58,8 @@ const ARMED_RUNNING_SPEED: f32 = 2.0;
 /// How long the original game takes for a step, in seconds, as measured in a
 /// recording. All weapons shoot in time with it.
 const GAME_STEP: f32 = 0.043;
+/// How long a punch takes, in seconds, as measured in a recording of the original game.
+const PUNCH_TIME: f32 = 12.0 * GAME_STEP;
 /// In radians per second, as in OpenGTA.
 const TURNING_SPEED: f32 = 200.0_f32.to_radians();
 
@@ -201,6 +207,9 @@ pub struct Pedestrian {
     /// How many seconds they cannot shoot for. Below zero, it is how long they could
     /// have shot already, up to a frame.
     reload_time: f32,
+    /// How many seconds their punch still takes. Below zero, it is how long ago they
+    /// could have punched again, up to a frame.
+    punch_time: f32,
     /// Which of the outfits of [`load_sprites`] they wear.
     pub outfit: usize,
     /// For how many seconds they have walked or run without standing still. Walking
@@ -226,6 +235,7 @@ impl Pedestrian {
             weapon: Weapon::None,
             shoots: false,
             reload_time: 0.0,
+            punch_time: 0.0,
             outfit,
             walked: 0.0,
             fall_speed: None,
@@ -328,8 +338,8 @@ impl Pedestrian {
         self.weapon.shot_effect()
     }
 
-    /// Walk, turn, fall, reload and burn for some seconds, or die. Returns whether
-    /// there was any of that.
+    /// Walk, turn, fall, reload, punch and burn for some seconds, or die. Returns
+    /// whether there was any of that.
     pub fn advance(&mut self, seconds: f32, map: &Map, cars: &[ParkedCar]) -> bool {
         self.fire.take_if(|fire| !fire.advance(seconds));
         if let Some(shot) = &mut self.shot {
@@ -380,10 +390,15 @@ impl Pedestrian {
         }
         self.follow_ground(seconds, map);
         self.reload_time = (self.reload_time - seconds).max(-seconds);
+        self.punch_time = (self.punch_time - seconds).max(-seconds);
+        if self.shoots && self.weapon == Weapon::None && self.punch_time <= 0.0 {
+            self.punch_time += PUNCH_TIME;
+        }
         self.walk.is_some()
             || self.turn.is_some()
             || self.fall_speed.is_some()
             || self.reload_time > 0.0
+            || self.punch_time > 0.0
             || self.fire.is_some()
     }
 
@@ -418,6 +433,9 @@ impl Pedestrian {
         if let Some(shot) = self.shot {
             return Weapon::ALL.len() * Poses::COUNT + self.dying_sprite(shot);
         }
+        if self.punch_time > 0.0 {
+            return Weapon::ALL.len() * Poses::COUNT + DYING.len() + self.punching_sprite();
+        }
         // As in the original game, the weapon only shows while they shoot. The time to
         // reload counts too, or a single shot would hardly show it.
         let weapon = if self.shoots || self.reload_time > 0.0 {
@@ -431,8 +449,23 @@ impl Pedestrian {
         }
         let frames = usize::from(FRAMES_PER_CYCLE);
         let first = standing + if self.is_running() { 1 + frames } else { 1 };
+        first + self.walking_frame()
+    }
+
+    /// Which of the [`PUNCHING`] sprites shows their punch, or of the ones after them
+    /// from [`RUNNING_PUNCH`] on. There are none for walking.
+    fn punching_sprite(&self) -> usize {
+        if self.walk.is_some() {
+            return PUNCHING.len() + self.walking_frame();
+        }
+        let progress = 1.0 - self.punch_time / PUNCH_TIME;
+        ((progress * PUNCHING.len() as f32) as usize).min(PUNCHING.len() - 1)
+    }
+
+    /// How far they are in a cycle of walking or running.
+    fn walking_frame(&self) -> usize {
         let frame = (self.walked * ANIMATION_SPEED).floor() as i32;
-        first + frame.rem_euclid(frames as i32) as usize
+        frame.rem_euclid(FRAMES_PER_CYCLE.into()) as usize
     }
 
     fn is_running(&self) -> bool {
@@ -454,12 +487,15 @@ pub fn standing_height(position: Vec3, map: &Map) -> f32 {
 }
 
 /// How pedestrians look: the sprites of [`Poses::sprites`] for each weapon, then
-/// [`DYING`], with a palette for each outfit.
+/// [`DYING`], [`PUNCHING`] and the cycle from [`RUNNING_PUNCH`] on, with a palette
+/// for each outfit.
 pub fn load_sprites(style: &Style) -> Result<SpriteSet, StyleError> {
     let numbers = Weapon::ALL
         .iter()
         .flat_map(|weapon| weapon.poses().sprites())
-        .chain(DYING);
+        .chain(DYING)
+        .chain(PUNCHING)
+        .chain(RUNNING_PUNCH..RUNNING_PUNCH + FRAMES_PER_CYCLE);
     let any_sprite = style.sprite_numbers.reindex(0, SpriteType::Ped);
     let outfits = style
         .clothes
