@@ -12,8 +12,13 @@ use race_n_chase::sound::Sound;
 use rodio::{ChannelCount, DeviceSinkBuilder, DeviceSinkError, MixerDeviceSink, Sample, Source};
 use thiserror::Error;
 
+use super::random_below;
+
 /// How loud a sound is at most. Several at once have to fit into 1.
 const VOLUME: f32 = 0.5;
+/// How much faster or slower a sound may play, as measured in a recording of the
+/// original game.
+const PITCH_VARIATION: f32 = 0.125;
 /// How long the output stays open after the last sound. It uses the CPU even while
 /// it is silent, but the first sound after opening it comes late.
 const LINGERING_TIME: Duration = Duration::from_secs(10);
@@ -143,11 +148,18 @@ fn play_effects(effects: &Receiver<Effect>, clips: &EffectClips) -> Result<(), D
         while let Ok(effect) = next {
             let clip = clips.get(effect);
             closing_time = closing_time.max(Instant::now() + clip.duration() + LINGERING_TIME);
-            output.mixer().add(clip.clone());
+            output.mixer().add(clip.clone().speed(random_pitch()));
             next = effects.recv_timeout(closing_time.saturating_duration_since(Instant::now()));
         }
     }
     Ok(())
+}
+
+/// How fast to play a sound, so that the same one differs each time.
+fn random_pitch() -> f32 {
+    const STEPS: usize = 1000;
+    let variation = random_below(STEPS + 1) as f32 / STEPS as f32 * 2.0 - 1.0;
+    1.0 + variation * PITCH_VARIATION
 }
 
 fn open_output() -> Result<MixerDeviceSink, DeviceSinkError> {
