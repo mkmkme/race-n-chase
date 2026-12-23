@@ -76,7 +76,8 @@ use crate::{
 
 /// The cities of the game, as their map files are named.
 pub const CITIES: [&str; 3] = ["NYC", "SANB", "MIAMI"];
-const INITIAL_POSITION: Vec3 = Vec3::new(12.0, 12.0, 20.0);
+/// How high the camera starts, in blocks, as in OpenGTA.
+const INITIAL_HEIGHT: f32 = 12.0;
 /// Above the middle of the city, high enough to see all of it, as in OpenGTA.
 const OVERVIEW_POSITION: Vec3 = Vec3::new(128.0, 230.0, 128.0);
 /// How far somebody reaches from their middle at most, in blocks. The dead take up
@@ -106,6 +107,8 @@ pub fn run(city: &str) -> MainResult {
     miniquad::start(viewer_config("Viewer"), move || {
         let mut graphics = window::new_rendering_backend();
         let now = date::now();
+        let [x, z] = assets.start.map(|column| f32::from(column) + 0.5);
+        let initial_position = Vec3::new(x, INITIAL_HEIGHT, z);
         let lines = Lines::new(graphics.as_mut());
         let score_painter =
             ScorePainter::new(graphics.as_mut(), &assets.score_font, assets.wanted_sprites);
@@ -176,7 +179,7 @@ pub fn run(city: &str) -> MainResult {
             hud,
             map: assets.map,
             parked_cars,
-            camera: Camera::new(INITIAL_POSITION),
+            camera: Camera::new(initial_position),
             shows_map: false,
             last_moved: None,
             needs_redraw: true,

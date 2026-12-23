@@ -2,6 +2,7 @@ use main_error::MainError;
 use race_n_chase::{
     font::{Font, FontParser},
     map::{parse_map, Map},
+    mission::parse_start,
     style::parse_style,
 };
 
@@ -18,9 +19,13 @@ use super::{
 };
 use crate::{assets::Assets, messages::Messages};
 
+const MISSIONS_FILENAME: &str = "MISSION.INI";
+
 /// What the viewer needs from the game's files to show a city.
 pub struct CityAssets {
     pub map: Map,
+    /// The column of the map where the original game starts.
+    pub start: [u8; 2],
     pub atlas: TileAtlas,
     pub animations: TileAnimations,
     pub pieces: Vec<Piece>,
@@ -49,6 +54,7 @@ impl CityAssets {
         let map_filename = format!("{city}.CMP");
         info!("loading map: {map_filename}");
         let map = parse_map(assets.open(&map_filename)?)?;
+        let start = parse_start(assets.open(MISSIONS_FILENAME)?, &map_filename)?;
         let style_filename = format!("STYLE{:03}.G24", map.style_number);
         info!("loading style: {style_filename}");
         let style = parse_style(assets.open(&style_filename)?)?;
@@ -75,6 +81,7 @@ impl CityAssets {
             cash_font: load_font("EXPSCOR2.FON")?,
             score_font: load_font("SCORE2.FON")?,
             map,
+            start,
             atlas,
         })
     }
