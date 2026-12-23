@@ -15,6 +15,7 @@ use race_n_chase::map::Map;
 mod blood;
 mod bullet;
 mod camera;
+mod cash_counter;
 mod cash_label;
 mod city;
 mod city_assets;
@@ -105,11 +106,8 @@ pub fn run(city: &str) -> MainResult {
         let mut graphics = window::new_rendering_backend();
         let now = date::now();
         let lines = Lines::new(graphics.as_mut());
-        let score_painter = ScorePainter::new(
-            graphics.as_mut(),
-            assets.font.clone(),
-            assets.wanted_sprites,
-        );
+        let score_painter =
+            ScorePainter::new(graphics.as_mut(), &assets.score_font, assets.wanted_sprites);
         let cash_label_painter = CashLabelPainter::new(graphics.as_mut(), &assets.cash_font);
         let hud = Hud::new(
             graphics.as_mut(),

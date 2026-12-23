@@ -5,10 +5,9 @@ use race_n_chase::{
     style::{SpriteBitmap, SpriteType, Style, StyleError},
 };
 
-use super::cash_label::CashLabel;
+use super::{cash_counter::CashCounter, cash_label::CashLabel, digits::Digits};
 use crate::{
-    font_renderer::FontRenderer,
-    geometry::{Point, Rect, Size},
+    geometry::{Rect, Size},
     sprite_cache::SpriteTexture,
     textured_quad::TexturedQuad,
     window::text_viewport,
@@ -29,9 +28,6 @@ const WANTED_GAP: f32 = 1.0;
 /// far below the top.
 const WANTED_LEFT: f32 = 50.0;
 const WANTED_BELOW: f32 = 32.0;
-/// Where OpenGTA draws the cash: how far from the right, and how far below the top.
-const CASH_RIGHT: f32 = 5.0;
-const CASH_BELOW: f32 = 30.0;
 
 /// What a pedestrian gets cash for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,6 +51,7 @@ impl Deed {
 #[derive(Default)]
 pub struct Score {
     cash: u32,
+    counter: CashCounter,
     wanted_level: u8,
     /// From the oldest to the newest.
     pub labels: Vec<CashLabel>,
@@ -70,10 +67,11 @@ impl Score {
         }
     }
 
-    /// Go on for some seconds. Returns whether there are any labels.
+    /// Go on for some seconds. Returns whether there are any labels or the counter
+    /// rolls.
     pub fn advance(&mut self, seconds: f32) -> bool {
         self.labels.retain_mut(|label| label.advance(seconds));
-        !self.labels.is_empty()
+        self.counter.advance(self.cash, seconds) || !self.labels.is_empty()
     }
 
     pub fn is_wanted(&self) -> bool {
@@ -99,44 +97,33 @@ impl WantedSprites {
 pub struct ScorePainter {
     quad: TexturedQuad,
     wanted: [SpriteTexture; WANTED_SPRITES.len()],
-    cash_label: FontRenderer,
-    /// What the label says.
-    cash: Option<u32>,
-    cash_width: f32,
+    digits: Digits,
 }
 
 impl ScorePainter {
-    pub fn new(graphics: &mut dyn RenderingBackend, font: Font, sprites: WantedSprites) -> Self {
+    /// `font` has nothing but the digits.
+    pub fn new(graphics: &mut dyn RenderingBackend, font: &Font, sprites: WantedSprites) -> Self {
         Self {
             quad: TexturedQuad::new(graphics),
             wanted: sprites
                 .0
                 .map(|bitmap| SpriteTexture::new(graphics, &bitmap)),
-            cash_label: FontRenderer::new(graphics, font, ""),
-            cash: None,
-            cash_width: 0.0,
+            digits: Digits::new(graphics, font),
         }
     }
 
     /// `seconds` is any time that goes on.
     pub fn draw(
-        &mut self,
+        &self,
         graphics: &mut dyn RenderingBackend,
         viewport: Size,
         score: &Score,
         seconds: f64,
     ) {
         let viewport = text_viewport(viewport);
-        if self.cash != Some(score.cash) {
-            self.cash = Some(score.cash);
-            self.cash_width = self.cash_label.set_text(graphics, &score.cash.to_string());
-        }
-        let position = Point::new(
-            viewport.width - CASH_RIGHT - self.cash_width,
-            viewport.height - CASH_BELOW,
-        );
-        self.cash_label
-            .draw(graphics, &self.quad, viewport, position);
+        score
+            .counter
+            .draw(graphics, &self.quad, &self.digits, viewport);
 
         let frame = (seconds * WANTED_SPEED) as usize % self.wanted.len();
         let texture = self.wanted[frame].texture;
@@ -157,7 +144,7 @@ impl ScorePainter {
         for sprite in &self.wanted {
             graphics.delete_texture(sprite.texture);
         }
-        self.cash_label.delete(graphics);
+        self.digits.delete(graphics);
         self.quad.delete(graphics);
     }
 }

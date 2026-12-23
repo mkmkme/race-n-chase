@@ -6,13 +6,19 @@ struct Vertex {
     float2 uv [[attribute(1)]];
 };
 
+struct Uniforms {
+    float4 rect;
+    float4 part;
+};
+
 struct Varyings {
     float4 position [[position]];
     float2 uv [[user(locn0)]];
 };
 
-vertex Varyings vertexShader(Vertex input [[stage_in]], constant float4& rect [[buffer(0)]]) {
-    return {float4(rect.xy + input.position * rect.zw, 0.0, 1.0), input.uv};
+vertex Varyings vertexShader(Vertex input [[stage_in]], constant Uniforms& u [[buffer(0)]]) {
+    return {float4(u.rect.xy + input.position * u.rect.zw, 0.0, 1.0),
+            u.part.xy + input.uv * u.part.zw};
 }
 
 fragment float4 fragmentShader(Varyings input [[stage_in]],

@@ -35,8 +35,10 @@ pub struct CityAssets {
     pub font: Font,
     /// Half as high as `font`.
     pub small_font: Font,
-    /// Only the digits.
+    /// Only the digits, for what something brings.
     pub cash_font: Font,
+    /// Only the digits, for all the cash.
+    pub score_font: Font,
     pub messages: Messages,
 }
 
@@ -71,6 +73,7 @@ impl CityAssets {
             font: load_font("F_MTEXT.FON")?,
             small_font: load_font("F_MMISS.FON")?,
             cash_font: load_font("EXPSCOR2.FON")?,
+            score_font: load_font("SCORE2.FON")?,
             map,
             atlas,
         })

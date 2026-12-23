@@ -24,10 +24,13 @@ struct Vertex {
 #[repr(C)]
 struct TexturedQuadUniforms {
     rect: [f32; 4],
+    /// The left and top edge, the width and the height.
+    part: [f32; 4],
 }
 
 impl Uniforms for TexturedQuadUniforms {
-    const FIELDS: &'static [(&'static str, UniformType)] = &[("rect", UniformType::Float4)];
+    const FIELDS: &'static [(&'static str, UniformType)] =
+        &[("rect", UniformType::Float4), ("part", UniformType::Float4)];
 }
 
 pub struct TexturedQuad {
@@ -84,10 +87,28 @@ impl TexturedQuad {
         viewport: Size,
         rect: Rect,
     ) {
-        let rect = rect.to_clip_space(viewport);
+        let whole = Rect::new(0.0, 0.0, 1.0, 1.0);
+        self.draw_part(graphics, texture, viewport, rect, whole);
+    }
+
+    /// Draw a part of a texture. `part` is measured from its top-left corner, and the
+    /// whole texture is 1 wide and high.
+    pub fn draw_part(
+        &self,
+        graphics: &mut dyn RenderingBackend,
+        texture: TextureId,
+        viewport: Size,
+        rect: Rect,
+        part: Rect,
+    ) {
         self.pipeline.apply(graphics);
-        self.pipeline
-            .set_uniforms(graphics, &TexturedQuadUniforms { rect });
+        self.pipeline.set_uniforms(
+            graphics,
+            &TexturedQuadUniforms {
+                rect: rect.to_clip_space(viewport),
+                part: [part.x, part.y, part.width, part.height],
+            },
+        );
         self.vertices.draw(graphics, &self.indices, &[texture]);
     }
 
