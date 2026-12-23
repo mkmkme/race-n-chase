@@ -346,19 +346,22 @@ impl Viewer {
             let blast = match outcome {
                 Outcome::Flying => return true,
                 Outcome::Wreck(position) => Some(position + Vec3::Y * CAR_EXPLOSION_ELEVATION),
-                Outcome::Hit(_) | Outcome::Damage(_) | Outcome::Gone => {
+                Outcome::Hit(_) | Outcome::Damage(_) | Outcome::Blocked | Outcome::Gone => {
                     is_rocket.then(|| bullet.position + Vec3::Y * EXPLOSION_ELEVATION)
                 }
             };
             blasts.extend(blast);
             if bullet.kind == bullet::Kind::Bullet
-                && matches!(outcome, Outcome::Damage(_) | Outcome::Wreck(_))
+                && matches!(
+                    outcome,
+                    Outcome::Damage(_) | Outcome::Wreck(_) | Outcome::Blocked
+                )
             {
                 let distance = bullet.position.distance(ear);
                 self.sound_player.play(Effect::Ricochet, distance);
             }
             match outcome {
-                Outcome::Flying | Outcome::Gone => {}
+                Outcome::Flying | Outcome::Blocked | Outcome::Gone => {}
                 Outcome::Hit(position) => self.score.count(Deed::KillPerson, position),
                 Outcome::Damage(position) => self.score.count(Deed::HitCar, position),
                 Outcome::Wreck(position) => self.score.count(Deed::DestroyCar, position),

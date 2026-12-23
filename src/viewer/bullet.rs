@@ -51,6 +51,8 @@ impl Kind {
 pub enum Outcome {
     Flying,
     Gone,
+    /// It hit a wall or a wreck, neither of which it can harm.
+    Blocked,
     /// It killed somebody at this position.
     Hit(Vec3),
     /// It hit the car at this position, which can take more.
@@ -103,7 +105,7 @@ impl Bullet {
         let step = direction * distance / steps.max(1.0);
         for _ in 0..steps as usize {
             let Some(position) = obstacles::fly(map, self.position, step) else {
-                return Outcome::Gone;
+                return Outcome::Blocked;
             };
             // Fly up slopes, but not down.
             let lowest = standing_height(position, map);
@@ -124,7 +126,7 @@ impl Bullet {
             }
             if let Some(car) = cars.iter_mut().find(|car| car.is_at(self.position)) {
                 if car.is_wreck() {
-                    return Outcome::Gone;
+                    return Outcome::Blocked;
                 }
                 let is_destroyed = match self.kind {
                     Kind::Bullet | Kind::Flame => car.take_bullet(),
