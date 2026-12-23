@@ -18,7 +18,7 @@ use super::random_below;
 
 /// How loud a sound is at most. Several at once have to fit into 1.
 const VOLUME: f32 = 0.5;
-/// How much faster or slower a shot may sound, as measured in a recording of the
+/// How much faster or slower a sound may be played, as measured in recordings of the
 /// original game.
 const PITCH_VARIATION: f32 = 0.125;
 /// From how far away a sound can be heard, in blocks. A guess: it is a bit further
@@ -74,13 +74,12 @@ impl Effect {
         matches!(self, Self::CarFire)
     }
 
-    /// How fast to play it this time. Only shots differ from each other.
+    /// How fast to play it this time.
     fn pitch(self) -> f32 {
-        match self {
-            Self::Gun | Self::MachineGun | Self::Flamethrower | Self::RocketLauncher => {
-                random_pitch()
-            }
-            Self::BulletHitsCar | Self::CarFire => 1.0,
+        if self.is_continuous() {
+            1.0
+        } else {
+            random_pitch()
         }
     }
 
