@@ -43,7 +43,7 @@ pub enum Effect {
     Flamethrower,
     RocketLauncher,
     Explosion,
-    BulletHitsCar,
+    Ricochet,
     CarFire,
 }
 
@@ -55,7 +55,7 @@ impl Effect {
         Self::Flamethrower,
         Self::RocketLauncher,
         Self::Explosion,
-        Self::BulletHitsCar,
+        Self::Ricochet,
         Self::CarFire,
     ];
 
@@ -67,7 +67,7 @@ impl Effect {
             Self::Flamethrower => 35,
             Self::RocketLauncher => 36,
             Self::Explosion => 39,
-            Self::BulletHitsCar => 43,
+            Self::Ricochet => 43,
             Self::CarFire => 75,
         }
     }

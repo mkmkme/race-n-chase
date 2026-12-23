@@ -355,7 +355,7 @@ impl Viewer {
                 && matches!(outcome, Outcome::Damage(_) | Outcome::Wreck(_))
             {
                 let distance = bullet.position.distance(ear);
-                self.sound_player.play(Effect::BulletHitsCar, distance);
+                self.sound_player.play(Effect::Ricochet, distance);
             }
             match outcome {
                 Outcome::Flying | Outcome::Gone => {}
