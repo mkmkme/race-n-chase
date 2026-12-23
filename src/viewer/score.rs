@@ -14,20 +14,16 @@ use crate::{
 };
 
 /// As in OpenGTA.
-const HIGHEST_WANTED_LEVEL: u8 = 5;
+const HIGHEST_WANTED_LEVEL: usize = 5;
 
 /// The arrow sprites that take turns for each wanted level, as in OpenGTA. They
 /// show a policeman.
 const WANTED_SPRITES: [u16; 2] = [16, 17];
-/// How many of them are shown per second.
-const WANTED_SPEED: f64 = 10.0;
-/// How large they are drawn, and how far apart, as in OpenGTA.
-const WANTED_SIDE: f32 = 16.0;
-const WANTED_GAP: f32 = 1.0;
-/// Where OpenGTA draws the first one: how far to the left of the middle, and how
-/// far below the top.
-const WANTED_LEFT: f32 = 50.0;
-const WANTED_BELOW: f32 = 32.0;
+/// How many of them are shown per second, as measured in a video of the original
+/// game.
+const WANTED_SPEED: f32 = 11.7;
+/// How many pixels each of theirs covers in each direction, as in the original game.
+const WANTED_SCALE: f32 = 2.0;
 
 /// What a pedestrian gets cash for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,7 +48,8 @@ impl Deed {
 pub struct Score {
     cash: u32,
     counter: CashCounter,
-    wanted_level: u8,
+    /// For each wanted level, how many seconds ago it was reached.
+    wanted: Vec<f32>,
     /// From the oldest to the newest.
     pub labels: Vec<CashLabel>,
 }
@@ -62,20 +59,23 @@ impl Score {
     pub fn count(&mut self, deed: Deed, position: Vec3) {
         self.cash += deed.cash();
         self.labels.push(CashLabel::new(deed.cash(), position));
-        if deed == Deed::KillPerson {
-            self.wanted_level = (self.wanted_level + 1).min(HIGHEST_WANTED_LEVEL);
+        if deed == Deed::KillPerson && self.wanted.len() < HIGHEST_WANTED_LEVEL {
+            self.wanted.push(0.0);
         }
     }
 
     /// Go on for some seconds. Returns whether there are any labels or the counter
     /// rolls.
     pub fn advance(&mut self, seconds: f32) -> bool {
+        for age in &mut self.wanted {
+            *age += seconds;
+        }
         self.labels.retain_mut(|label| label.advance(seconds));
         self.counter.advance(self.cash, seconds) || !self.labels.is_empty()
     }
 
     pub fn is_wanted(&self) -> bool {
-        self.wanted_level > 0
+        !self.wanted.is_empty()
     }
 }
 
@@ -112,31 +112,24 @@ impl ScorePainter {
         }
     }
 
-    /// `seconds` is any time that goes on.
-    pub fn draw(
-        &self,
-        graphics: &mut dyn RenderingBackend,
-        viewport: Size,
-        score: &Score,
-        seconds: f64,
-    ) {
+    pub fn draw(&self, graphics: &mut dyn RenderingBackend, viewport: Size, score: &Score) {
         let viewport = text_viewport(viewport);
         score
             .counter
             .draw(graphics, &self.quad, &self.digits, viewport);
 
-        let frame = (seconds * WANTED_SPEED) as usize % self.wanted.len();
-        let texture = self.wanted[frame].texture;
+        // In a row at the top, in the middle.
+        let [SpriteTexture { size, .. }, _] = &self.wanted;
+        let width = size.width * WANTED_SCALE;
+        let height = size.height * WANTED_SCALE;
         // Whole pixels keep the sprites sharp.
-        let left = (viewport.width / 2.0).floor() - WANTED_LEFT;
-        for level in 0..score.wanted_level {
-            let rect = Rect::new(
-                left + f32::from(level) * (WANTED_SIDE + WANTED_GAP),
-                viewport.height - WANTED_BELOW,
-                WANTED_SIDE,
-                WANTED_SIDE,
-            );
-            self.quad.draw(graphics, texture, viewport, rect);
+        let mut left = ((viewport.width - score.wanted.len() as f32 * width) / 2.0).floor();
+        for age in &score.wanted {
+            let frame = (age * WANTED_SPEED) as usize % self.wanted.len();
+            let rect = Rect::new(left, viewport.height - height, width, height);
+            self.quad
+                .draw(graphics, self.wanted[frame].texture, viewport, rect);
+            left += width;
         }
     }
 

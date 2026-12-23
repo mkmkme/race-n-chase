@@ -376,6 +376,7 @@ impl Viewer {
             moved |= self.grow_crowd(seconds, &sight);
         }
         moved |= self.score.advance(seconds);
+        moved |= self.pedestrian.is_some() && self.score.is_wanted();
         moved || !self.bullets.is_empty() || !self.explosions.is_empty()
     }
 
@@ -518,8 +519,7 @@ impl Viewer {
         }
         let now = date::now();
         if self.pedestrian.is_some() {
-            self.score_painter
-                .draw(graphics, viewport, &self.score, now - self.started);
+            self.score_painter.draw(graphics, viewport, &self.score);
         }
         self.hud.draw(
             graphics,
@@ -546,8 +546,7 @@ impl EventHandler for Viewer {
         // What moved until now has to be shown at rest once.
         let was_moving = self.last_moved.is_some();
         self.last_moved = moved.then_some(now);
-        let is_wanted = self.pedestrian.is_some() && self.score.is_wanted();
-        self.needs_redraw |= moved || was_moving || is_wanted;
+        self.needs_redraw |= moved || was_moving;
         if let Some(viewport) = viewport().filter(|_| self.needs_redraw) {
             let sight = self.camera.sight(viewport);
             self.animations.look(|position, radius| {
@@ -563,7 +562,7 @@ impl EventHandler for Viewer {
         self.needs_redraw |= animations.update(now - self.started, |position, bitmap| {
             city.replace_tile(graphics.as_mut(), position, bitmap);
         });
-        self.rests = !(moved || is_wanted || self.animations.are_visible());
+        self.rests = !(moved || self.animations.are_visible());
         if !self.rests {
             // The event loop blocks, so keep it running while things move.
             window::schedule_update();
