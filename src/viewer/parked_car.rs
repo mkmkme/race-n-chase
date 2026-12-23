@@ -2,6 +2,7 @@ use glam::{Mat4, Quat, Vec3, Vec3Swizzles};
 use miniquad::RenderingBackend;
 
 use super::{
+    fire::Fire,
     pedestrian,
     sprite_painter::{SpritePainter, SpriteSet},
 };
@@ -25,6 +26,8 @@ pub struct ParkedCar {
     extent: Vec3,
     /// A car without any is a wreck.
     health: u8,
+    /// Burns on the wreck for a while.
+    pub fire: Option<Fire>,
 }
 
 impl ParkedCar {
@@ -38,6 +41,7 @@ impl ParkedCar {
             half_size,
             extent: half_size + pedestrian::EXTENT,
             health,
+            fire: None,
         }
     }
 
@@ -65,7 +69,17 @@ impl ParkedCar {
     fn lose_health(&mut self, loss: u8) -> bool {
         let was_wreck = self.is_wreck();
         self.health = self.health.saturating_sub(loss);
-        self.is_wreck() && !was_wreck
+        let is_destroyed = self.is_wreck() && !was_wreck;
+        if is_destroyed {
+            self.fire = Some(Fire::default());
+        }
+        is_destroyed
+    }
+
+    /// Burn on for some seconds. Returns whether the car does burn.
+    pub fn advance(&mut self, seconds: f32) -> bool {
+        self.fire.take_if(|fire| !fire.advance(seconds));
+        self.fire.is_some()
     }
 
     fn is_wreck(&self) -> bool {

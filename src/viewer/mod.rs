@@ -21,6 +21,7 @@ mod city_map;
 mod city_mesh;
 mod crowd;
 mod explosion;
+mod fire;
 mod flame;
 mod hud;
 mod keys;
@@ -49,6 +50,7 @@ use self::{
     city_assets::CityAssets,
     crowd::Crowd,
     explosion::{Explosion, ExplosionPainter},
+    fire::FirePainter,
     flame::FlamePainter,
     hud::Hud,
     objects::{Objects, WHOLE_ATLAS},
@@ -79,6 +81,8 @@ const BODY_RADIUS: f32 = 0.5;
 const EXPLOSION_ELEVATION: f32 = 0.2;
 /// How far the explosion of a car is above it, in blocks, as in OpenGTA.
 const CAR_EXPLOSION_ELEVATION: f32 = 0.1;
+/// How far the fire on a wreck is above it, in blocks: below its explosion.
+const CAR_FIRE_ELEVATION: f32 = 0.05;
 /// How far the camera is above the pedestrian, in blocks, as in OpenGTA.
 const HEIGHT_ABOVE_PEDESTRIAN: f32 = 5.0;
 /// How long the first frame of a movement is taken to be, in seconds.
@@ -123,6 +127,7 @@ pub fn run(city: &str) -> MainResult {
         let bullet_shape = Overlay::shown(graphics.as_mut(), vec![Bullet::shape()], Bullet::COLOR);
         let rocket_painter = RocketPainter::new(graphics.as_mut(), assets.rocket_sprites);
         let flame_painter = FlamePainter::new(graphics.as_mut(), assets.flame_sprites);
+        let fire_painter = FirePainter::new(graphics.as_mut(), assets.fire_sprites);
         let outline_painter = OverlayPainter::new(graphics.as_mut(), &OUTLINES);
         let arrow_painter = OverlayPainter::new(graphics.as_mut(), &ARROWS);
         let road_arrows = Overlay::hidden(road_arrows::build(&assets.map), Color::WHITE);
@@ -150,6 +155,7 @@ pub fn run(city: &str) -> MainResult {
             bullet_shape,
             rocket_painter,
             flame_painter,
+            fire_painter,
             bullets: Vec::new(),
             explosion_painter,
             explosions: Vec::new(),
@@ -205,6 +211,7 @@ struct Viewer {
     bullet_shape: Overlay,
     rocket_painter: RocketPainter,
     flame_painter: FlamePainter,
+    fire_painter: FirePainter,
     bullets: Vec<Bullet>,
     explosion_painter: ExplosionPainter,
     explosions: Vec<Explosion>,
@@ -318,6 +325,9 @@ impl Viewer {
         self.explosions
             .retain_mut(|explosion| explosion.advance(seconds));
         let mut moved = false;
+        for car in &mut self.parked_cars {
+            moved |= car.advance(seconds);
+        }
         for bystander in &mut self.bystanders {
             moved |= bystander.advance(seconds, &self.map, &self.parked_cars);
         }
@@ -427,6 +437,13 @@ impl Viewer {
         // After the objects, which cover cars at the same height.
         self.car_painter
             .draw(graphics, view_projection, &self.parked_cars);
+        for car in &self.parked_cars {
+            if let Some(fire) = &car.fire {
+                let position = car.position + Vec3::Y * CAR_FIRE_ELEVATION;
+                self.fire_painter
+                    .draw(graphics, view_projection, fire, position);
+            }
+        }
         // The first one covers others who stand in the same place.
         for pedestrian in self.pedestrian.iter().chain(&self.bystanders) {
             self.pedestrian_painter
@@ -648,6 +665,7 @@ impl Drop for Viewer {
         self.texture_borders.delete(self.graphics.as_mut());
         self.road_arrows.delete(self.graphics.as_mut());
         self.arrow_painter.delete(self.graphics.as_mut());
+        self.fire_painter.delete(self.graphics.as_mut());
         self.flame_painter.delete(self.graphics.as_mut());
         self.rocket_painter.delete(self.graphics.as_mut());
         self.bullet_shape.delete(self.graphics.as_mut());
