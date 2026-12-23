@@ -9,8 +9,7 @@ use super::{
     sprite_painter::{SpritePainter, SpriteSet},
 };
 
-/// The object sprites of a rocket that spins around its length. OpenGTA does not use
-/// them.
+/// The object sprites of a rocket that spins around its length.
 const SPIN: Range<u16> = 178..182;
 /// How many of them are shown per second.
 const SPIN_SPEED: f32 = 12.0;

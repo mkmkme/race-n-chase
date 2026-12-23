@@ -9,7 +9,7 @@ use super::{
     sprite_painter::{SpritePainter, SpriteSet},
 };
 
-/// The object sprites of a flame that gets larger. OpenGTA does not use them.
+/// The object sprites of a flame that gets larger.
 const GROWTH: Range<u16> = 393..404;
 /// How long a flame burns, in seconds. A guess, like its speed.
 pub const LIFETIME: f32 = 0.5;

@@ -48,7 +48,7 @@ const RUNNING_SPEED: f32 = 1.5;
 const ARMED_RUNNING_SPEED: f32 = 2.0;
 /// How long it takes until they can shoot again, in seconds, as in OpenGTA.
 const RELOAD_TIME: f32 = 0.4;
-/// The same for the uzi, which is no faster than the gun in OpenGTA.
+/// The same for the uzi.
 const UZI_RELOAD_TIME: f32 = 0.1;
 /// The same for the flamethrower: short enough that its flames touch.
 const FLAME_RELOAD_TIME: f32 = 1.0 / 30.0;

@@ -7,8 +7,7 @@ use super::{
     sprite_painter::{SpritePainter, SpriteSet},
 };
 
-/// The object sprites of a bullet that hits something. OpenGTA draws neither
-/// these nor the blood, but the original game does.
+/// The object sprites of a bullet that hits something.
 const SPARK: [u16; 5] = [136, 137, 138, 139, 140];
 /// The object sprite of a few drops of blood.
 const DROPS: u16 = 146;
