@@ -129,13 +129,14 @@ impl Weapon {
         }
     }
 
-    /// What a shot sounds like, if that is known yet.
+    /// What a shot sounds like, if it can shoot at all.
     fn shot_effect(self) -> Option<Effect> {
         match self {
+            Self::None => None,
             Self::Gun => Some(Effect::Gun),
+            Self::Flamethrower => Some(Effect::Flamethrower),
             Self::MachineGun => Some(Effect::MachineGun),
             Self::RocketLauncher => Some(Effect::RocketLauncher),
-            Self::None | Self::Flamethrower => None,
         }
     }
 
@@ -322,7 +323,7 @@ impl Pedestrian {
         Some(Bullet::new(kind, self.position, self.rotation))
     }
 
-    /// What a shot of their weapon sounds like, if that is known yet.
+    /// What a shot of their weapon sounds like, if they have one.
     pub fn shot_effect(&self) -> Option<Effect> {
         self.weapon.shot_effect()
     }
