@@ -51,12 +51,9 @@ const WALKING_SPEED: f32 = 1.0;
 const RUNNING_SPEED: f32 = 1.5;
 /// In blocks per second, as in OpenGTA.
 const ARMED_RUNNING_SPEED: f32 = 2.0;
-/// How long it takes until they can shoot again, in seconds, as in OpenGTA.
-const RELOAD_TIME: f32 = 0.4;
-/// The same for the machine gun.
-const MACHINE_GUN_RELOAD_TIME: f32 = 0.1;
-/// The same for the flamethrower: short enough that its flames touch.
-const FLAME_RELOAD_TIME: f32 = 1.0 / 30.0;
+/// How long the original game takes for a step, in seconds, as measured in a
+/// recording. All weapons shoot in time with it.
+const GAME_STEP: f32 = 0.043;
 /// In radians per second, as in OpenGTA.
 const TURNING_SPEED: f32 = 200.0_f32.to_radians();
 
@@ -126,9 +123,9 @@ impl Weapon {
     fn reload_time(self) -> Option<f32> {
         match self {
             Self::None => None,
-            Self::MachineGun => Some(MACHINE_GUN_RELOAD_TIME),
-            Self::Flamethrower => Some(FLAME_RELOAD_TIME),
-            Self::Gun | Self::RocketLauncher => Some(RELOAD_TIME),
+            Self::MachineGun | Self::Flamethrower => Some(GAME_STEP),
+            Self::Gun => Some(10.0 * GAME_STEP),
+            Self::RocketLauncher => Some(20.0 * GAME_STEP),
         }
     }
 
