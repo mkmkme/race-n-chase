@@ -328,6 +328,11 @@ impl Viewer {
             }
             false
         });
+        for car in &mut self.parked_cars {
+            if car.burn_fuse(seconds) {
+                blasts.push(car.position + Vec3::Y * CAR_EXPLOSION_ELEVATION);
+            }
+        }
         self.blow_up(blasts);
         self.explosions
             .retain_mut(|explosion| explosion.advance(seconds));
@@ -358,10 +363,9 @@ impl Viewer {
         moved || !self.bullets.is_empty() || !self.explosions.is_empty()
     }
 
-    /// Set off explosions that set whoever is near on fire and destroy cars, which
-    /// explode too.
-    fn blow_up(&mut self, mut blasts: Vec<Vec3>) {
-        while let Some(blast) = blasts.pop() {
+    /// Set off explosions that set whoever is near on fire and let cars explode soon.
+    fn blow_up(&mut self, blasts: Vec<Vec3>) {
+        for blast in blasts {
             self.explosions.push(Explosion::new(blast));
             for bystander in &mut self.bystanders {
                 let away = bystander.position - blast;
@@ -373,8 +377,8 @@ impl Viewer {
                 }
             }
             for car in &mut self.parked_cars {
-                if car.distance(blast) < explosion::RADIUS && car.destroy() {
-                    blasts.push(car.position + Vec3::Y * CAR_EXPLOSION_ELEVATION);
+                if car.distance(blast) < explosion::RADIUS {
+                    car.light_fuse();
                 }
             }
         }

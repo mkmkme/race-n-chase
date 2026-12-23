@@ -13,6 +13,9 @@ const TOLERANCE: f32 = 0.001;
 
 /// How much of its health a car loses by each bullet, as in OpenGTA.
 const HEALTH_PER_BULLET: u8 = 5;
+/// How long after an explosion near it a car explodes too, in seconds. Measured in a
+/// video of the original game.
+const FUSE_TIME: f32 = 0.4;
 
 /// A car as something that is in the way and can be shot to pieces.
 pub struct ParkedCar {
@@ -26,6 +29,8 @@ pub struct ParkedCar {
     extent: Vec3,
     /// A car without any is a wreck.
     health: u8,
+    /// In how many seconds it explodes, if there was an explosion near it.
+    fuse: Option<f32>,
     /// Burns on the wreck for a while.
     pub fire: Option<Fire>,
 }
@@ -41,6 +46,7 @@ impl ParkedCar {
             half_size,
             extent: half_size + pedestrian::EXTENT,
             health,
+            fuse: None,
             fire: None,
         }
     }
@@ -66,6 +72,25 @@ impl ParkedCar {
         self.lose_health(self.health)
     }
 
+    /// Let the car explode soon, unless it did already.
+    pub fn light_fuse(&mut self) {
+        if !self.is_wreck() {
+            self.fuse.get_or_insert(FUSE_TIME);
+        }
+    }
+
+    /// Get closer to the explosion by some seconds, if there is to be one. Returns
+    /// whether that turned the car into a wreck.
+    pub fn burn_fuse(&mut self, seconds: f32) -> bool {
+        self.fuse
+            .take_if(|fuse| {
+                *fuse -= seconds;
+                *fuse <= 0.0
+            })
+            .is_some()
+            && self.destroy()
+    }
+
     fn lose_health(&mut self, loss: u8) -> bool {
         let was_wreck = self.is_wreck();
         self.health = self.health.saturating_sub(loss);
@@ -76,10 +101,10 @@ impl ParkedCar {
         is_destroyed
     }
 
-    /// Burn on for some seconds. Returns whether the car does burn.
+    /// Burn on for some seconds. Returns whether the car burns or is about to.
     pub fn advance(&mut self, seconds: f32) -> bool {
         self.fire.take_if(|fire| !fire.advance(seconds));
-        self.fire.is_some()
+        self.fire.is_some() || self.fuse.is_some()
     }
 
     fn is_wreck(&self) -> bool {
