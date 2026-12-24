@@ -72,7 +72,7 @@ fn move_along_walls(map: &Map, clearance: f32, position: Vec3, step: Vec3) -> Ve
 
 /// Whether something keeps somebody at `position` from leaving their block on
 /// one side.
-fn is_blocked(map: &Map, position: Vec3, side: Side) -> bool {
+pub fn is_blocked(map: &Map, position: Vec3, side: Side) -> bool {
     let (column_x, column_y) = (position.x.floor(), position.z.floor());
     let (x, y) = (position.x - column_x, position.z - column_y);
     // Where they get to the edge, seen from this block and from the next.

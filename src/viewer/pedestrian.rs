@@ -366,8 +366,8 @@ impl Pedestrian {
         self.shoots &= !is_trigger(key);
     }
 
-    /// Turn and walk along the pavement for some seconds without any keys. Where there
-    /// is no pavement, they stand still.
+    /// Turn and walk along the pavement for some seconds without any keys, or to it.
+    /// Where there is no way to any, they stand still.
     pub fn stroll(&mut self, seconds: f32, map: &Map) {
         if !self.is_on_their_feet() {
             return;
