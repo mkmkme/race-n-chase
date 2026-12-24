@@ -22,6 +22,11 @@ use crate::{
 const ELEVATION: f32 = 0.05;
 /// How far outlines are above their objects, in blocks, to be seen on them.
 const OUTLINE_ELEVATION: f32 = 0.01;
+/// The object sprite of a tree.
+const TREE: u16 = 174;
+/// How much higher than other objects trees are drawn, in blocks: above people on
+/// the same ground.
+const TREE_ELEVATION: f32 = 0.2;
 /// The texture coordinates of an outline.
 const WHOLE_AREA: Rect = Rect::new(0.0, 0.0, 1.0, 1.0);
 /// What a full turn is in the map.
@@ -73,7 +78,7 @@ impl PlacedObjects {
             .filter_map(|object| {
                 let sprite = atlas.get(object.sprite?)?;
                 Some((
-                    object.quad(sprite.size, 0.0, sprite.area),
+                    object.quad(sprite.size, object.sprite_elevation, sprite.area),
                     object.border(sprite.size),
                 ))
             })
@@ -108,6 +113,8 @@ struct PlacedObject {
     sprite: Option<SpriteIdentifier>,
     /// What is left once it explodes, if it is a car.
     wreck: Option<SpriteIdentifier>,
+    /// How far the sprite is above the object, in blocks.
+    sprite_elevation: f32,
     /// The size of the object, not of its sprite, in pixels.
     footprint: Size,
     /// In pixels.
@@ -128,6 +135,7 @@ impl PlacedObject {
             rotation: Quat::from_rotation_y(f32::from(object.rotation) / FULL_TURN * TAU),
             sprite,
             wreck: None,
+            sprite_elevation: 0.0,
             footprint,
             depth,
         }
@@ -149,7 +157,15 @@ impl PlacedObject {
             width: info.width as f32,
             height: info.height as f32,
         };
-        Some(Self::new(object, sprite, footprint, info.depth as f32))
+        let sprite_elevation = if info.sprite_number == TREE {
+            TREE_ELEVATION
+        } else {
+            0.0
+        };
+        Some(Self {
+            sprite_elevation,
+            ..Self::new(object, sprite, footprint, info.depth as f32)
+        })
     }
 
     /// A car, also as something in the way of pedestrians and bullets.
@@ -198,7 +214,7 @@ impl PlacedObject {
 
     /// The edges of the object's sprite, whose `size` is in pixels.
     fn border(&self, size: Size) -> Quad {
-        self.quad(size, OUTLINE_ELEVATION, WHOLE_AREA)
+        self.quad(size, self.sprite_elevation + OUTLINE_ELEVATION, WHOLE_AREA)
     }
 
     fn parked_car(&self, health: u8) -> ParkedCar {
