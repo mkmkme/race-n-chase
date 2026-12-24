@@ -166,6 +166,9 @@ impl Stroll {
     ) -> Option<(Side, Place)> {
         let back = self.side.opposite();
         let next = |side| {
+            if self.to.is_walled(map, side) {
+                return None;
+            }
             let place = self.to.neighbour(map, side)?;
             (place.is_pavement(map) && is_way(self.to, place)).then_some((side, place))
         };
@@ -382,12 +385,17 @@ mod tests {
 
     /// A map of one kind of block on the ground with some blocks of pavement.
     fn map_with_pavement(kind: u8, pavement: &[(usize, usize)]) -> Map {
+        map_with_walls(kind, pavement, &[])
+    }
+
+    /// The same, but some of the blocks of pavement have a wall in the east.
+    fn map_with_walls(kind: u8, pavement: &[(usize, usize)], walled: &[(usize, usize)]) -> Map {
         const VERSION: u32 = 331;
         const LOCATIONS_SIZE: usize = 6 * 6 * 3;
         // Each is a column with five empty blocks above one block.
-        let columns = [5_u16, 0, 5, 1].map(u16::to_le_bytes).concat();
-        let blocks = [kind, PAVEMENT]
-            .map(|kind| [kind << 4, 0, 0, 0, 0, 0, 0, 0])
+        let columns = [5_u16, 0, 5, 1, 5, 2].map(u16::to_le_bytes).concat();
+        let blocks = [(kind, 0), (PAVEMENT, 0), (PAVEMENT, 1)]
+            .map(|(kind, east)| [kind << 4, 0, 0, 0, east, 0, 0, 0])
             .concat();
 
         let sizes = [0, 0, columns.len() as u32, blocks.len() as u32, 0];
@@ -396,7 +404,13 @@ mod tests {
         bytes.extend(sizes.iter().flat_map(|size| size.to_le_bytes()));
         for y in 0..MAP_SIDE {
             for x in 0..MAP_SIDE {
-                let offset: u32 = if pavement.contains(&(x, y)) { 4 } else { 0 };
+                let offset: u32 = if walled.contains(&(x, y)) {
+                    8
+                } else if pavement.contains(&(x, y)) {
+                    4
+                } else {
+                    0
+                };
                 bytes.extend(offset.to_le_bytes());
             }
         }
@@ -436,6 +450,18 @@ mod tests {
         let visited = visit(&map, pavement[0], 100);
         assert!(visited.iter().all(|place| pavement.contains(place)));
         assert!(pavement.iter().all(|place| visited.contains(place)));
+    }
+
+    #[test]
+    fn walks_around_wall() {
+        let (west, east) = ((100, 100), (101, 100));
+        let pavement = [west, east, (100, 101), (101, 101)];
+        let map = map_with_walls(FIELD, &pavement, &[west]);
+        let visited = visit(&map, west, 100);
+        assert!(visited.contains(&east));
+        assert!(visited
+            .windows(2)
+            .all(|pair| pair != [west, east] && pair != [east, west]));
     }
 
     #[test]
