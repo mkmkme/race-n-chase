@@ -45,7 +45,7 @@ impl Stroll {
 
     /// Where to walk next. The height does not count.
     pub fn destination(&self) -> Vec3 {
-        Vec3::new(f32::from(self.to.x) + 0.5, 0.0, f32::from(self.to.y) + 0.5) + self.offset
+        self.to.middle() + self.offset
     }
 
     /// Choose the next block after the destination.
@@ -55,6 +55,27 @@ impl Stroll {
         } else {
             self.to.step_to_pavement(map)
         };
+        self.go_to(next);
+    }
+
+    /// Choose the next block after the destination as far away from `danger` as
+    /// possible, on pavement or not, and back only if there is no other.
+    pub fn flee(&mut self, map: &Map, danger: Vec3) {
+        let is_back = |side| self.from != self.to && side == self.side.opposite();
+        let next = Side::ALL
+            .into_iter()
+            .filter(|&side| !self.to.is_walled(map, side))
+            .filter_map(|side| Some((side, self.to.neighbour(map, side)?)))
+            .max_by(|(side, place), (other_side, other)| {
+                is_back(*other_side)
+                    .cmp(&is_back(*side))
+                    .then(place.distance(danger).total_cmp(&other.distance(danger)))
+            });
+        self.go_to(next);
+    }
+
+    /// Go on to the block that a side leads to, if there is one.
+    fn go_to(&mut self, next: Option<(Side, Place)>) {
         if let Some((side, to)) = next {
             self.from = self.to;
             self.to = to;
@@ -118,6 +139,16 @@ impl Place {
             })
     }
 
+    /// The middle of the block, without its height.
+    fn middle(self) -> Vec3 {
+        Vec3::new(f32::from(self.x) + 0.5, 0.0, f32::from(self.y) + 0.5)
+    }
+
+    /// How far the middle of the block is from `position`. The height does not count.
+    fn distance(self, position: Vec3) -> f32 {
+        self.middle().distance(position.with_y(0.0))
+    }
+
     fn block(self, map: &Map) -> Option<&Block> {
         map.column(self.x, self.y)
             .nth(self.level.into())
@@ -164,9 +195,7 @@ impl Place {
     /// side.
     fn is_walled(self, map: &Map, side: Side) -> bool {
         self.ground_at(map, 0.5, 0.5).is_some_and(|ground| {
-            let x = f32::from(self.x) + 0.5;
-            let y = f32::from(self.y) + 0.5;
-            obstacles::is_blocked(map, Vec3::new(x, ground + ELEVATION, y), side)
+            obstacles::is_blocked(map, self.middle().with_y(ground + ELEVATION), side)
         })
     }
 

@@ -79,6 +79,10 @@ const PUNCH_TIME: f32 = 12.0 * GAME_STEP;
 const PUNCH_REACH: f32 = 0.25;
 /// In radians per second, as in OpenGTA.
 const TURNING_SPEED: f32 = 200.0_f32.to_radians();
+/// How close shots have to be to scare people, in blocks. Chosen by eye.
+const FRIGHT_DISTANCE: f32 = 5.0;
+/// How long people run away after the last shot, in seconds. Chosen by eye.
+const FRIGHT_TIME: f32 = 5.0;
 /// How close people come to where they are strolling before they go on to the next
 /// place, in blocks, as in OpenGTA.
 const ARRIVAL_DISTANCE: f32 = 0.19;
@@ -226,6 +230,14 @@ struct Knockdown {
     direction: Vec3,
 }
 
+/// What somebody runs away from.
+struct Fright {
+    /// In blocks.
+    danger: Vec3,
+    /// For how many more seconds they run.
+    time_left: f32,
+}
+
 pub struct Pedestrian {
     /// In blocks: x goes east, y up and z south.
     pub position: Vec3,
@@ -237,6 +249,8 @@ pub struct Pedestrian {
     runs: bool,
     /// Where they walk by themselves.
     stroll: Option<Stroll>,
+    /// Why they run instead.
+    fright: Option<Fright>,
     weapon: Weapon,
     shoots: bool,
     /// How many seconds they cannot shoot for. Below zero, it is how long they could
@@ -274,6 +288,7 @@ impl Pedestrian {
             turn: None,
             runs: false,
             stroll: None,
+            fright: None,
             weapon: Weapon::None,
             shoots: false,
             reload_time: 0.0,
@@ -366,13 +381,36 @@ impl Pedestrian {
         self.shoots &= !is_trigger(key);
     }
 
-    /// Turn and walk along the pavement for some seconds without any keys, or to it.
-    /// Where there is no way to any, they stand still.
+    /// Let them run away from a shot at `danger` if it is close.
+    pub fn hear_shot(&mut self, danger: Vec3, map: &Map) {
+        if !self.is_on_their_feet() || self.position.distance(danger) > FRIGHT_DISTANCE {
+            return;
+        }
+        if self.fright.is_none() {
+            // Do not walk on to where they were going first.
+            self.stroll = Stroll::start(map, self.position);
+            if let Some(stroll) = &mut self.stroll {
+                stroll.flee(map, danger);
+            }
+        }
+        self.fright = Some(Fright {
+            danger,
+            time_left: FRIGHT_TIME,
+        });
+    }
+
+    /// Turn and walk along the pavement for some seconds without any keys, or to it, or
+    /// run away. Where there is no way to go, they stand still.
     pub fn stroll(&mut self, seconds: f32, map: &Map) {
         if !self.is_on_their_feet() {
             return;
         }
         self.walk = None;
+        if let Some(fright) = &mut self.fright {
+            fright.time_left -= seconds;
+        }
+        self.fright.take_if(|fright| fright.time_left <= 0.0);
+        self.runs = self.fright.is_some();
         if self.stroll.is_none() {
             self.stroll = Stroll::start(map, self.position);
         }
@@ -381,7 +419,10 @@ impl Pedestrian {
         };
         let position = self.position.with_y(0.0);
         if stroll.destination().distance(position) < ARRIVAL_DISTANCE {
-            stroll.go_on(map);
+            match &self.fright {
+                Some(fright) => stroll.flee(map, fright.danger),
+                None => stroll.go_on(map),
+            }
         }
         let way = stroll.destination() - position;
         if way.length() < ARRIVAL_DISTANCE {

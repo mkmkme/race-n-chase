@@ -426,6 +426,9 @@ impl Viewer {
             }
             if let Some(bullet) = pedestrian.shoot() {
                 self.bullets.push(bullet);
+                for bystander in &mut self.bystanders {
+                    bystander.hear_shot(pedestrian.position, &self.map);
+                }
                 if let Some(effect) = pedestrian.shot_effect() {
                     self.sound_player.play(effect, 0.0);
                 }
