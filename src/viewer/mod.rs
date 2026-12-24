@@ -325,11 +325,14 @@ impl Viewer {
         self.add_explosion(pedestrian.position + Vec3::Y * EXPLOSION_ELEVATION);
     }
 
-    /// An explosion that is only seen and heard.
+    /// An explosion that is seen and heard, but hurts nobody.
     fn add_explosion(&mut self, position: Vec3) {
         self.explosions.push(Explosion::new(position));
         let distance = position.distance(self.ear());
         self.sound_player.play(Effect::Explosion, distance);
+        for bystander in &mut self.bystanders {
+            bystander.hear_bang(position, &self.map);
+        }
     }
 
     /// Somebody in random clothes.
@@ -427,7 +430,7 @@ impl Viewer {
             if let Some(bullet) = pedestrian.shoot() {
                 self.bullets.push(bullet);
                 for bystander in &mut self.bystanders {
-                    bystander.hear_shot(pedestrian.position, &self.map);
+                    bystander.hear_bang(pedestrian.position, &self.map);
                 }
                 if let Some(effect) = pedestrian.shot_effect() {
                     self.sound_player.play(effect, 0.0);

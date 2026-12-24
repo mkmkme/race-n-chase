@@ -79,9 +79,9 @@ const PUNCH_TIME: f32 = 12.0 * GAME_STEP;
 const PUNCH_REACH: f32 = 0.25;
 /// In radians per second, as in OpenGTA.
 const TURNING_SPEED: f32 = 200.0_f32.to_radians();
-/// How close shots have to be to scare people, in blocks. Chosen by eye.
+/// How close shots and explosions have to be to scare people, in blocks. Chosen by eye.
 const FRIGHT_DISTANCE: f32 = 5.0;
-/// How long people run away after the last shot, in seconds. Chosen by eye.
+/// How long people run away after the last bang, in seconds. Chosen by eye.
 const FRIGHT_TIME: f32 = 5.0;
 /// How close people come to where they are strolling before they go on to the next
 /// place, in blocks, as in OpenGTA.
@@ -381,8 +381,8 @@ impl Pedestrian {
         self.shoots &= !is_trigger(key);
     }
 
-    /// Let them run away from a shot at `danger` if it is close.
-    pub fn hear_shot(&mut self, danger: Vec3, map: &Map) {
+    /// Let them run away from a shot or an explosion at `danger` if it is close.
+    pub fn hear_bang(&mut self, danger: Vec3, map: &Map) {
         if !self.is_on_their_feet() || self.position.distance(danger) > FRIGHT_DISTANCE {
             return;
         }
