@@ -10,7 +10,7 @@ use race_n_chase::{
 use super::{
     obstacles,
     parked_car::{way_around, ParkedCar},
-    pedestrian::ELEVATION,
+    pedestrian::{standing_height, ELEVATION},
     random_below,
 };
 
@@ -195,6 +195,15 @@ impl Stroll {
     }
 }
 
+/// Whether somebody who comes to the ground below `position` can walk on to other
+/// pavement. Cars do not count.
+pub fn leads_on(map: &Map, position: Vec3) -> bool {
+    let position = position.with_y(standing_height(position, map));
+    Place::at(map, position)
+        .and_then(|place| place.step_to_pavement(map, Some(place), |_, _| true))
+        .is_some()
+}
+
 /// A block that people can walk on.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct Place {
@@ -372,15 +381,19 @@ mod tests {
 
     use super::*;
 
-    /// A map of fields on the ground with some blocks of pavement.
-    fn field_with_pavement(pavement: &[(usize, usize)]) -> Map {
+    const WATER: u8 = 1;
+    const PAVEMENT: u8 = 3;
+    const FIELD: u8 = 4;
+
+    /// A map of one kind of block on the ground with some blocks of pavement.
+    fn map_with_pavement(kind: u8, pavement: &[(usize, usize)]) -> Map {
         const VERSION: u32 = 331;
         const LOCATIONS_SIZE: usize = 6 * 6 * 3;
         // Each is a column with five empty blocks above one block.
         let columns = [5_u16, 0, 5, 1].map(u16::to_le_bytes).concat();
-        let field = [4 << 4, 0, 0, 0, 0, 0, 0, 0];
-        let paved = [3 << 4, 0, 0, 0, 0, 0, 0, 0];
-        let blocks = [field, paved].concat();
+        let blocks = [kind, PAVEMENT]
+            .map(|kind| [kind << 4, 0, 0, 0, 0, 0, 0, 0])
+            .concat();
 
         let sizes = [0, 0, columns.len() as u32, blocks.len() as u32, 0];
         let mut bytes = VERSION.to_le_bytes().to_vec();
@@ -414,7 +427,7 @@ mod tests {
     #[test]
     fn leaves_single_block_of_pavement() {
         let (start, other) = ((100, 100), (104, 101));
-        let map = field_with_pavement(&[start, other]);
+        let map = map_with_pavement(FIELD, &[start, other]);
         let visited = visit(&map, start, 10);
         // Straight there, then back, as there is nothing else.
         assert_eq!(visited[4], other);
@@ -424,9 +437,17 @@ mod tests {
     #[test]
     fn stays_on_pavement() {
         let pavement = [(100, 100), (101, 100), (102, 100)];
-        let map = field_with_pavement(&pavement);
+        let map = map_with_pavement(FIELD, &pavement);
         let visited = visit(&map, pavement[0], 100);
         assert!(visited.iter().all(|place| pavement.contains(place)));
         assert!(pavement.iter().all(|place| visited.contains(place)));
+    }
+
+    #[test]
+    fn finds_closed_in_pavement() {
+        let position = Vec3::new(100.5, 0.0, 100.5);
+        let pavement = [(100, 100), (104, 101)];
+        assert!(leads_on(&map_with_pavement(FIELD, &pavement), position));
+        assert!(!leads_on(&map_with_pavement(WATER, &pavement), position));
     }
 }

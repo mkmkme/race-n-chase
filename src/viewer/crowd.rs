@@ -1,7 +1,8 @@
 use glam::Vec3;
+use log::debug;
 use race_n_chase::map::{BlockKind, Map};
 
-use super::{camera::Sight, pedestrian::Pedestrian, random_below, BODY_RADIUS};
+use super::{camera::Sight, pedestrian::Pedestrian, random_below, stroll, BODY_RADIUS};
 
 /// How many pedestrians it takes for more to come, as in OpenGTA.
 const SMALLEST: usize = 3;
@@ -32,7 +33,8 @@ impl Crowd {
     }
 
     /// Wait for some seconds. Returns where the next one comes if it is time: on
-    /// pavement around the camera, where nobody is yet and out of sight.
+    /// pavement around the camera that leads on to more, where nobody is yet and out of
+    /// sight.
     pub fn advance(
         &mut self,
         seconds: f32,
@@ -54,7 +56,14 @@ impl Crowd {
                         .any(|person| person.position.with_y(place.y) == *place)
             })
             .collect();
-        (!places.is_empty()).then(|| places.swap_remove(random_below(places.len())))
+        while !places.is_empty() {
+            let place = places.swap_remove(random_below(places.len()));
+            if stroll::leads_on(map, place) {
+                return Some(place);
+            }
+            debug!("nobody comes to {}, {}: closed in", place.x, place.z);
+        }
+        None
     }
 }
 
