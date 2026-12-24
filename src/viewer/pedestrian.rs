@@ -422,6 +422,11 @@ impl Pedestrian {
         true
     }
 
+    /// Whether they walk along the pavement and nothing has happened to them.
+    pub fn is_strolling(&self) -> bool {
+        self.stroll.is_some() && self.is_on_their_feet()
+    }
+
     /// Whether they are alive and neither knocked down nor on fire.
     fn is_on_their_feet(&self) -> bool {
         self.is_alive() && self.knockdown.is_none() && self.fire.is_none()

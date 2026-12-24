@@ -103,6 +103,9 @@ const LONGEST_FRAME_TIME: f64 = 0.1;
 /// How long to wait before looking again whether a tile has changed. Input waits
 /// as long, so keep it about as short as a frame.
 const IDLE_TIME: Duration = Duration::from_millis(10);
+/// How long a frame takes at least while things are calm, in seconds. Waiting takes a
+/// bit longer than asked for, so this makes about 60 frames per second.
+const CALM_FRAME_TIME: f64 = 0.015;
 
 pub fn run(city: &str) -> MainResult {
     let assets = CityAssets::load(city)?;
@@ -186,6 +189,7 @@ pub fn run(city: &str) -> MainResult {
             camera: Camera::new(initial_position),
             shows_map: false,
             last_moved: None,
+            motion: Motion::Rest,
             needs_redraw: true,
             resize_redraw: ResizeRedraw::default(),
         })
@@ -204,6 +208,16 @@ fn random_below(end: usize) -> usize {
 /// In radians.
 fn random_rotation() -> f32 {
     (random_below(360) as f32).to_radians()
+}
+
+/// How much goes on in the city.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Motion {
+    /// Nothing moves.
+    Rest,
+    /// Only slow things move, for which fewer frames will do.
+    Calm,
+    Busy,
 }
 
 struct Viewer {
@@ -250,6 +264,8 @@ struct Viewer {
     shows_map: bool,
     /// When the camera or the pedestrian last moved, unless both are at rest.
     last_moved: Option<f64>,
+    /// What the last update did.
+    motion: Motion,
     /// Whether the window does not show how things are any more.
     needs_redraw: bool,
     resize_redraw: ResizeRedraw,
@@ -329,8 +345,8 @@ impl Viewer {
             .map_or(self.camera.position, |pedestrian| pedestrian.position)
     }
 
-    /// Move on by some seconds. Returns whether anything did move.
-    fn advance(&mut self, seconds: f32) -> bool {
+    /// Move on by some seconds.
+    fn advance(&mut self, seconds: f32) -> Motion {
         let ear = self.ear();
         let mut blasts = Vec::new();
         self.bullets.retain_mut(|bullet| {
@@ -376,6 +392,7 @@ impl Viewer {
         self.explosions
             .retain_mut(|explosion| explosion.advance(seconds));
         let mut moved = false;
+        let mut moved_calmly = false;
         for car in &mut self.parked_cars {
             moved |= car.advance(seconds);
         }
@@ -387,7 +404,12 @@ impl Viewer {
         for bystander in &mut self.bystanders {
             let was_alive = bystander.is_alive();
             bystander.stroll(seconds, &self.map);
-            moved |= bystander.advance(seconds, &self.map, &self.parked_cars);
+            let bystander_moved = bystander.advance(seconds, &self.map, &self.parked_cars);
+            if bystander.is_strolling() {
+                moved_calmly |= bystander_moved;
+            } else {
+                moved |= bystander_moved;
+            }
             if was_alive && !bystander.is_alive() {
                 self.score.count(Deed::KillPerson, bystander.position);
             }
@@ -415,11 +437,26 @@ impl Viewer {
                     && (bystander.is_alive()
                         || sight.reaches(bystander.position, Vec3::splat(BODY_RADIUS)))
             });
-            moved |= self.grow_crowd(seconds, &sight);
+            moved_calmly |= self.grow_crowd(seconds, &sight);
         }
         moved |= self.score.advance(seconds);
-        moved |= self.pedestrian.is_some() && self.score.is_wanted();
-        moved || !self.bullets.is_empty() || !self.explosions.is_empty()
+        moved_calmly |= self.pedestrian.is_some() && self.score.is_wanted();
+        if moved || !self.bullets.is_empty() || !self.explosions.is_empty() {
+            Motion::Busy
+        } else if moved_calmly {
+            Motion::Calm
+        } else {
+            Motion::Rest
+        }
+    }
+
+    /// Sleep until the last frame has been shown for long enough.
+    fn wait_for_calm_frame(&self) {
+        let elapsed = self
+            .last_moved
+            .map_or(CALM_FRAME_TIME, |last_moved| date::now() - last_moved);
+        let wait = (CALM_FRAME_TIME - elapsed).clamp(0.0, CALM_FRAME_TIME);
+        thread::sleep(Duration::from_secs_f64(wait));
     }
 
     /// Set off explosions that set whoever is near on fire and let cars explode soon.
@@ -576,6 +613,10 @@ impl Viewer {
 
 impl EventHandler for Viewer {
     fn update(&mut self) {
+        // Input asks to redraw, and must not wait.
+        if self.motion == Motion::Calm && !self.needs_redraw {
+            self.wait_for_calm_frame();
+        }
         let now = date::now();
         if self.last_moved.is_none() {
             self.hud.resume(now);
@@ -584,7 +625,12 @@ impl EventHandler for Viewer {
             .last_moved
             .map_or(FIRST_FRAME_TIME, |last_moved| now - last_moved)
             .clamp(0.0, LONGEST_FRAME_TIME);
-        let moved = !self.shows_map && self.advance(elapsed as f32);
+        self.motion = if self.shows_map {
+            Motion::Rest
+        } else {
+            self.advance(elapsed as f32)
+        };
+        let moved = self.motion != Motion::Rest;
         // What moved until now has to be shown at rest once.
         let was_moving = self.last_moved.is_some();
         self.last_moved = moved.then_some(now);
