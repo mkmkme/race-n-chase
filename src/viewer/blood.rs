@@ -11,8 +11,17 @@ use super::{
 const SPARK: [u16; 5] = [136, 137, 138, 139, 140];
 /// The object sprite of a few drops of blood.
 const DROPS: u16 = 146;
-/// The object sprite of the blood under a dead body.
+/// The object sprites of the pool of blood that grows under a dead body and dries up.
+const POOL: [u16; 11] = [355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365];
+/// How long each of them is shown, in seconds, as measured in a recording of the
+/// original game. The first one comes as long after they fell.
+const POOL_SPRITE_TIME: f32 = 1.09;
+/// For how many seconds blood comes out of somebody who fell.
+pub const BLEEDING_TIME: f32 = (POOL.len() + 1) as f32 * POOL_SPRITE_TIME;
+/// The object sprite of the stain around the pool, which stays.
 const STAIN: u16 = 366;
+/// With which sprite of the pool the stain shows up.
+const STAIN_START: usize = 3;
 /// How many sprites of the spark are shown per second.
 const SPARK_SPEED: f32 = 25.0;
 /// Where the drops land: how far to the side, and how far towards where the bullet
@@ -31,12 +40,15 @@ const SPARK_DISTANCE: f32 = 0.25;
 const SPARK_ELEVATION: f32 = 0.02;
 /// How far the drops are below somebody, in blocks.
 const DROPS_DEPTH: f32 = 0.02;
+/// How far the pool is below somebody, in blocks.
+const POOL_DEPTH: f32 = 0.03;
 /// How far the stain is below somebody, in blocks.
 const STAIN_DEPTH: f32 = 0.04;
 
-/// The sprites of [`BloodPainter`]: the spark first, then the drops, then the stain.
+/// The sprites of [`BloodPainter`]: the spark first, then the drops, the stain and the
+/// pool.
 pub fn load_sprites(style: &Style) -> Result<SpriteSet, StyleError> {
-    let numbers = SPARK.into_iter().chain([DROPS, STAIN]);
+    let numbers = SPARK.into_iter().chain([DROPS, STAIN]).chain(POOL);
     SpriteSet::numbered(style, SpriteType::Object, numbers)
 }
 
@@ -73,8 +85,18 @@ impl BloodPainter {
             let offset = side * right + back * behind - Vec3::Y * DROPS_DEPTH;
             draw_sprite(SPARK.len(), shot.position + offset);
         }
-        if pedestrian.is_lying() {
+        let time_lying = pedestrian.time_lying().unwrap_or(0.0);
+        let Some(pool) = ((time_lying / POOL_SPRITE_TIME) as usize).checked_sub(1) else {
+            return;
+        };
+        if pool >= STAIN_START {
             draw_sprite(SPARK.len() + 1, pedestrian.position - Vec3::Y * STAIN_DEPTH);
+        }
+        if pool < POOL.len() {
+            draw_sprite(
+                SPARK.len() + 2 + pool,
+                pedestrian.position - Vec3::Y * POOL_DEPTH,
+            );
         }
     }
 

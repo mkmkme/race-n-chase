@@ -8,6 +8,7 @@ use race_n_chase::{
 };
 
 use super::{
+    blood,
     bullet::{self, Bullet},
     fire::Fire,
     obstacles,
@@ -294,10 +295,16 @@ impl Pedestrian {
         self.shot
     }
 
-    /// Whether they are dead and don't fall any more.
-    pub fn is_lying(&self) -> bool {
-        self.shot
-            .is_some_and(|shot| self.dying_sprite(shot) == FALLING.len() - 1)
+    /// For how many seconds they have been dead and not falling any more.
+    pub fn time_lying(&self) -> Option<f32> {
+        let shot = self.shot?;
+        let falling_time = if self.knockdown.is_some() {
+            // They were down already.
+            0.0
+        } else {
+            self.fall(shot.direction).iter().map(|(_, time)| time).sum()
+        };
+        (shot.ago >= falling_time).then_some(shot.ago - falling_time)
     }
 
     /// Whether they take up the room at `position`.
@@ -429,9 +436,19 @@ impl Pedestrian {
         true
     }
 
-    /// Whether they walk along the pavement and nothing has happened to them.
-    pub fn is_strolling(&self) -> bool {
-        self.stroll.is_some() && self.is_on_their_feet()
+    /// Whether it takes few frames to show what they do: they walk along the pavement
+    /// and nothing has happened to them, or only their blood still moves.
+    pub fn is_calm(&self) -> bool {
+        (self.stroll.is_some() && self.is_on_their_feet())
+            || (self.is_bleeding() && self.fire.is_none() && self.fall_speed.is_none())
+    }
+
+    /// Whether they lie there and the blood under them still changes.
+    fn is_bleeding(&self) -> bool {
+        self.shot.is_some_and(|shot| !shot.is_flame)
+            && self
+                .time_lying()
+                .is_some_and(|time| time < blood::BLEEDING_TIME)
     }
 
     /// Whether they are alive and neither knocked down nor on fire.
@@ -458,10 +475,10 @@ impl Pedestrian {
         if let Some(shot) = &mut self.shot {
             shot.ago += seconds;
             let shot = *shot;
-            if !self.is_lying() {
+            if self.time_lying().is_none() {
                 self.stumble(shot.direction, seconds, map, cars);
             } else if self.fall_speed.is_none() {
-                return self.fire.is_some();
+                return self.fire.is_some() || self.is_bleeding();
             }
             self.follow_ground(seconds, map);
             return true;
@@ -578,19 +595,23 @@ impl Pedestrian {
     /// Which of the [`FALLING`] sprites shows them some seconds after a hit that went
     /// in `direction`.
     fn falling_sprite(&self, ago: f32, direction: Vec3) -> usize {
-        let fall = if self.is_hit_in_front(direction) {
-            FALL_FROM_FRONT
-        } else {
-            FALL_FROM_BACK
-        };
         let mut end = 0.0;
-        for (sprite, time) in fall {
+        for (sprite, time) in self.fall(direction) {
             end += time;
             if ago < end {
                 return sprite;
             }
         }
         FALLING.len() - 1
+    }
+
+    /// How they fall after a hit that went in `direction`.
+    fn fall(&self, direction: Vec3) -> [(usize, f32); 2] {
+        if self.is_hit_in_front(direction) {
+            FALL_FROM_FRONT
+        } else {
+            FALL_FROM_BACK
+        }
     }
 
     /// Whether a hit that went in `direction` came from where they look.

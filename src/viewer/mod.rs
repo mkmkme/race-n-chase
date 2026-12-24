@@ -405,7 +405,7 @@ impl Viewer {
             let was_alive = bystander.is_alive();
             bystander.stroll(seconds, &self.map);
             let bystander_moved = bystander.advance(seconds, &self.map, &self.parked_cars);
-            if bystander.is_strolling() {
+            if bystander.is_calm() {
                 moved_calmly |= bystander_moved;
             } else {
                 moved |= bystander_moved;
