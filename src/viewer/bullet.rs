@@ -53,8 +53,8 @@ pub enum Outcome {
     Gone,
     /// It hit a wall or a wreck, neither of which it can harm.
     Blocked,
-    /// It killed somebody at this position.
-    Hit(Vec3),
+    /// It killed somebody.
+    Hit,
     /// It hit the car at this position, which can take more.
     Damage(Vec3),
     /// It was the last one that the car at this position could take.
@@ -122,7 +122,7 @@ impl Bullet {
                         return Outcome::Gone;
                     }
                 }
-                return Outcome::Hit(person.position);
+                return Outcome::Hit;
             }
             if let Some(car) = cars.iter_mut().find(|car| car.is_at(self.position)) {
                 if car.is_wreck() {

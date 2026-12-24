@@ -295,16 +295,16 @@ impl Pedestrian {
         self.shot
     }
 
-    /// For how many seconds they have been dead and not falling any more.
+    /// For how many seconds they have been dead and not falling any more. That starts
+    /// after the shot, even if they were down already.
     pub fn time_lying(&self) -> Option<f32> {
         let shot = self.shot?;
         let falling_time = if self.knockdown.is_some() {
-            // They were down already.
             0.0
         } else {
             self.fall(shot.direction).iter().map(|(_, time)| time).sum()
         };
-        (shot.ago >= falling_time).then_some(shot.ago - falling_time)
+        (shot.ago > falling_time).then_some(shot.ago - falling_time)
     }
 
     /// Whether they take up the room at `position`.

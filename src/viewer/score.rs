@@ -59,7 +59,10 @@ impl Score {
     pub fn count(&mut self, deed: Deed, position: Vec3) {
         self.cash += deed.cash();
         self.labels.push(CashLabel::new(deed.cash(), position));
-        if deed == Deed::KillPerson && self.wanted.len() < HIGHEST_WANTED_LEVEL {
+    }
+
+    pub fn raise_wanted_level(&mut self) {
+        if self.wanted.len() < HIGHEST_WANTED_LEVEL {
             self.wanted.push(0.0);
         }
     }

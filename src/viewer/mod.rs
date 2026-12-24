@@ -360,7 +360,7 @@ impl Viewer {
             let blast = match outcome {
                 Outcome::Flying => return true,
                 Outcome::Wreck(position) => Some(position + Vec3::Y * CAR_EXPLOSION_ELEVATION),
-                Outcome::Hit(_) | Outcome::Damage(_) | Outcome::Blocked | Outcome::Gone => {
+                Outcome::Hit | Outcome::Damage(_) | Outcome::Blocked | Outcome::Gone => {
                     is_rocket.then(|| bullet.position + Vec3::Y * EXPLOSION_ELEVATION)
                 }
             };
@@ -376,7 +376,7 @@ impl Viewer {
             }
             match outcome {
                 Outcome::Flying | Outcome::Blocked | Outcome::Gone => {}
-                Outcome::Hit(position) => self.score.count(Deed::KillPerson, position),
+                Outcome::Hit => self.score.raise_wanted_level(),
                 Outcome::Damage(position) => self.score.count(Deed::HitCar, position),
                 Outcome::Wreck(position) => self.score.count(Deed::DestroyCar, position),
             }
@@ -403,6 +403,7 @@ impl Viewer {
         }
         for bystander in &mut self.bystanders {
             let was_alive = bystander.is_alive();
+            let was_lying = bystander.time_lying().is_some();
             bystander.stroll(seconds, &self.map);
             let bystander_moved = bystander.advance(seconds, &self.map, &self.parked_cars);
             if bystander.is_calm() {
@@ -411,6 +412,10 @@ impl Viewer {
                 moved |= bystander_moved;
             }
             if was_alive && !bystander.is_alive() {
+                self.score.raise_wanted_level();
+            }
+            // As in the original game, the police are faster than the cash.
+            if !was_lying && bystander.time_lying().is_some() {
                 self.score.count(Deed::KillPerson, bystander.position);
             }
         }
@@ -434,7 +439,7 @@ impl Viewer {
             let sight = self.camera.sight(viewport);
             self.bystanders.retain(|bystander| {
                 Crowd::reaches(bystander.position, self.camera.position)
-                    && (bystander.is_alive()
+                    && (bystander.time_lying().is_none()
                         || sight.reaches(bystander.position, Vec3::splat(BODY_RADIUS)))
             });
             moved_calmly |= self.grow_crowd(seconds, &sight);
