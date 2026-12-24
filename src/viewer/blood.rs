@@ -60,22 +60,21 @@ impl BloodPainter {
         let back = -shot.direction;
         let side = back.cross(Vec3::Y);
         let rotation = Quat::from_rotation_y(shot.direction.x.atan2(shot.direction.z));
-        let mut draw_sprite = |sprite: usize, offset: Vec3| {
-            let position = pedestrian.position + offset;
+        let mut draw_sprite = |sprite: usize, position: Vec3| {
             self.0
                 .draw(graphics, view_projection, sprite, position, rotation);
         };
         let spark = (shot.ago * SPARK_SPEED) as usize;
         if spark < SPARK.len() {
             let offset = back * SPARK_DISTANCE + Vec3::Y * SPARK_ELEVATION;
-            draw_sprite(spark, offset);
+            draw_sprite(spark, shot.position + offset);
         }
         for (right, behind) in LANDINGS {
             let offset = side * right + back * behind - Vec3::Y * DROPS_DEPTH;
-            draw_sprite(SPARK.len(), offset);
+            draw_sprite(SPARK.len(), shot.position + offset);
         }
         if pedestrian.is_lying() {
-            draw_sprite(SPARK.len() + 1, -Vec3::Y * STAIN_DEPTH);
+            draw_sprite(SPARK.len() + 1, pedestrian.position - Vec3::Y * STAIN_DEPTH);
         }
     }
 

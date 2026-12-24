@@ -22,13 +22,17 @@ use super::{
 /// out the last one, although the second half mirrors the first.
 const FRAMES_PER_CYCLE: u16 = 8;
 /// The pedestrian sprites of somebody who falls after a hit in the front, then of
-/// somebody who rolls over after one in the back, then of somebody lying. This is what
-/// the original game shows; OpenGTA goes from 45 to the last one.
-const FALLING: [u16; 4] = [38, 39, 41, 42];
-/// How many of these sprites are shown per second.
-const FALLING_SPEED: f32 = 6.0;
-/// How long the longer of the two falls takes, in seconds.
-const FALLING_TIME: f32 = 2.0 / FALLING_SPEED;
+/// somebody who stumbles and rolls over after one in the back, then of somebody lying.
+/// This is what the original game shows; OpenGTA goes from 45 to the last one.
+const FALLING: [u16; 5] = [38, 39, 14, 41, 42];
+/// Which of these sprites show a fall after a hit in the front, and for how many
+/// seconds each, as measured in a recording of the original game.
+const FALL_FROM_FRONT: [(usize, f32); 2] = [(0, 5.0 * GAME_STEP), (1, 2.0 * GAME_STEP)];
+/// The same after a hit in the back.
+const FALL_FROM_BACK: [(usize, f32); 2] = [(2, 5.0 * GAME_STEP), (3, 4.0 * GAME_STEP)];
+/// How fast somebody hit in the back stumbles on while they fall, in blocks per
+/// second, as measured in the same recording.
+const STUMBLING_SPEED: f32 = 0.8;
 /// How long it takes until somebody who was punched is up again, in seconds, as
 /// measured in a recording of the original game.
 const KNOCKDOWN_TIME: f32 = 2.3;
@@ -206,6 +210,8 @@ pub struct Shot {
     pub ago: f32,
     /// Where the bullet flew, with a length of 1.
     pub direction: Vec3,
+    /// Where they were when it hit them, in blocks.
+    pub position: Vec3,
     /// Whether it was a flame, which draws no blood.
     pub is_flame: bool,
 }
@@ -304,6 +310,7 @@ impl Pedestrian {
         self.shot = Some(Shot {
             ago: 0.0,
             direction,
+            position: self.position,
             is_flame: false,
         });
     }
@@ -450,7 +457,14 @@ impl Pedestrian {
         self.fire.take_if(|fire| !fire.advance(seconds));
         if let Some(shot) = &mut self.shot {
             shot.ago += seconds;
-            return shot.ago < FALLING_TIME || self.fire.is_some();
+            let shot = *shot;
+            if !self.is_lying() {
+                self.stumble(shot.direction, seconds, map, cars);
+            } else if self.fall_speed.is_none() {
+                return self.fire.is_some();
+            }
+            self.follow_ground(seconds, map);
+            return true;
         }
         if self
             .fire
@@ -460,15 +474,20 @@ impl Pedestrian {
             self.shot = Some(Shot {
                 ago: 0.0,
                 direction: self.heading(),
+                position: self.position,
                 is_flame: true,
             });
             return true;
         }
         if let Some(knockdown) = &mut self.knockdown {
             knockdown.ago += seconds;
-            if knockdown.ago >= KNOCKDOWN_TIME {
+            let Knockdown { ago, direction } = *knockdown;
+            if ago >= KNOCKDOWN_TIME {
                 self.knockdown = None;
+            } else if self.falling_sprite(ago, direction) != FALLING.len() - 1 {
+                self.stumble(direction, seconds, map, cars);
             }
+            self.follow_ground(seconds, map);
             // Lying still counts too, or nobody would wait for them to get up.
             return true;
         }
@@ -520,6 +539,15 @@ impl Pedestrian {
             || self.fire.is_some()
     }
 
+    /// Stumble on for some seconds after a hit in the back that went in `direction`.
+    fn stumble(&mut self, direction: Vec3, seconds: f32, map: &Map, cars: &[ParkedCar]) {
+        // Nobody gets anywhere in the air.
+        if !self.is_hit_in_front(direction) && self.fall_speed.is_none() {
+            let step = direction * seconds * STUMBLING_SPEED;
+            self.position = obstacles::walk(map, cars, self.position, step);
+        }
+    }
+
     /// Stay on the ground, or fall for some seconds if it is too far below.
     fn follow_ground(&mut self, seconds: f32, map: &Map) {
         let standing_height = standing_height(self.position, map);
@@ -550,10 +578,24 @@ impl Pedestrian {
     /// Which of the [`FALLING`] sprites shows them some seconds after a hit that went
     /// in `direction`.
     fn falling_sprite(&self, ago: f32, direction: Vec3) -> usize {
-        let is_in_front = direction.dot(self.heading()) < 0.0;
-        let mut fall = if is_in_front { 0..2 } else { 2..3 };
-        let frame = (ago * FALLING_SPEED) as usize;
-        fall.nth(frame).unwrap_or(FALLING.len() - 1)
+        let fall = if self.is_hit_in_front(direction) {
+            FALL_FROM_FRONT
+        } else {
+            FALL_FROM_BACK
+        };
+        let mut end = 0.0;
+        for (sprite, time) in fall {
+            end += time;
+            if ago < end {
+                return sprite;
+            }
+        }
+        FALLING.len() - 1
+    }
+
+    /// Whether a hit that went in `direction` came from where they look.
+    fn is_hit_in_front(&self, direction: Vec3) -> bool {
+        direction.dot(self.heading()) < 0.0
     }
 
     /// Which of the sprites of [`load_sprites`] shows what they do.
