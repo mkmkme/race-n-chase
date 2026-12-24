@@ -33,10 +33,10 @@ impl CashCounter {
         let numbers = iter::successors(Some(cash), |&number| (number >= 10).then_some(number / 10));
         for (index, number) in numbers.enumerate() {
             let digit = (number % 10) as f32;
-            let Some(wheel) = self.wheels.get_mut(index) else {
-                self.wheels.push(digit);
-                continue;
-            };
+            if index == self.wheels.len() {
+                self.wheels.push(0.0);
+            }
+            let wheel = &mut self.wheels[index];
             let step = seconds * SPEED;
             if step < (digit - *wheel).rem_euclid(10.0) {
                 *wheel = (*wheel + step) % 10.0;
@@ -48,7 +48,7 @@ impl CashCounter {
         is_rolling
     }
 
-    /// Draw the wheels in the top right corner.
+    /// Draw the wheels in the top right corner, without zeros in front.
     pub fn draw(
         &self,
         graphics: &mut dyn RenderingBackend,
@@ -56,8 +56,9 @@ impl CashCounter {
         digits: &Digits,
         viewport: Size,
     ) {
+        let first = self.wheels.iter().rposition(|wheel| *wheel >= 1.0);
         let mut right = viewport.width;
-        for wheel in &self.wheels {
+        for (index, wheel) in self.wheels.iter().enumerate() {
             let shown = *wheel as usize;
             let Some(Digit { texture, size }) = digits.get(shown) else {
                 continue;
@@ -67,9 +68,11 @@ impl CashCounter {
             // Whole pixels keep the digits sharp.
             let rolled = (wheel.fract() * size.height).round();
             let left_over = size.height - rolled;
-            let rect = Rect::new(right, bottom, size.width, left_over);
-            let part = Rect::new(0.0, 0.0, 1.0, left_over / size.height);
-            quad.draw_part(graphics, *texture, viewport, rect, part);
+            if index <= first.unwrap_or(0) {
+                let rect = Rect::new(right, bottom, size.width, left_over);
+                let part = Rect::new(0.0, 0.0, 1.0, left_over / size.height);
+                quad.draw_part(graphics, *texture, viewport, rect, part);
+            }
             if let Some(next) = digits.get((shown + 1) % 10) {
                 let rect = Rect::new(right, bottom + left_over, size.width, rolled);
                 let part = Rect::new(0.0, left_over / size.height, 1.0, rolled / size.height);
