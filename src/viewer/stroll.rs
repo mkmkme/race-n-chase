@@ -1,6 +1,7 @@
 use std::collections::{HashSet, VecDeque};
 
 use glam::Vec3;
+use log::debug;
 use race_n_chase::{
     map::{Block, BlockKind, Map},
     slope::Side,
@@ -37,6 +38,9 @@ pub struct Stroll {
     side: Side,
     /// Where in each block they walk, from its middle.
     offset: Vec3,
+    /// The pavement that they had to leave, as no other is next to it. They do not go
+    /// back there before they have been on another.
+    dead_end: Option<Place>,
 }
 
 impl Stroll {
@@ -50,6 +54,7 @@ impl Stroll {
             to: place,
             side: Side::ALL[random_below(Side::ALL.len())],
             offset: Vec3::new(offset() - largest, 0.0, offset() - largest),
+            dead_end: None,
         })
     }
 
@@ -109,8 +114,25 @@ impl Stroll {
         let next = if self.to.is_pavement(map) {
             self.next_pavement(map, is_way)
         } else {
-            self.to.step_to_pavement(map, is_way)
+            None
         };
+        let dead_end = if self.to.is_pavement(map) {
+            next.is_none().then_some(self.to)
+        } else {
+            self.dead_end
+        };
+        let next = next.or_else(|| self.to.step_to_pavement(map, dead_end, is_way));
+        if self.dead_end != dead_end {
+            if let Some(Place { x, y, .. }) = dead_end {
+                let outcome = if next.is_some() {
+                    "leaves"
+                } else {
+                    "is stuck on"
+                };
+                debug!("somebody {outcome} the single block of pavement at {x}, {y}");
+            }
+        }
+        self.dead_end = dead_end;
         self.go_to(next);
     }
 
@@ -232,18 +254,19 @@ impl Place {
             .is_some_and(|block| block.kind == BlockKind::Pavement)
     }
 
-    /// The first block on the shortest way to pavement and the side that leads there,
-    /// if there is any pavement near. `is_way` tells whether one can get from a block to
+    /// The first block on the shortest way to pavement other than `dead_end` and the side
+    /// that leads there, if there is any near. `is_way` tells whether one can get from a block to
     /// the next.
     fn step_to_pavement(
         self,
         map: &Map,
+        dead_end: Option<Self>,
         is_way: impl Fn(Self, Self) -> bool,
     ) -> Option<(Side, Self)> {
         let mut seen = HashSet::from([self]);
         let mut queue = VecDeque::from([(self, None)]);
         while let Some((place, first_step)) = queue.pop_front() {
-            if place.is_pavement(map) {
+            if place.is_pavement(map) && Some(place) != dead_end {
                 return first_step;
             }
             if seen.len() > LARGEST_SEARCH {
@@ -340,5 +363,70 @@ impl Place {
             Side::East => (1.0, 0.5),
         };
         self.ground_at(map, x, y)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use race_n_chase::map::{parse_map, MAP_SIDE};
+
+    use super::*;
+
+    /// A map of fields on the ground with some blocks of pavement.
+    fn field_with_pavement(pavement: &[(usize, usize)]) -> Map {
+        const VERSION: u32 = 331;
+        const LOCATIONS_SIZE: usize = 6 * 6 * 3;
+        // Each is a column with five empty blocks above one block.
+        let columns = [5_u16, 0, 5, 1].map(u16::to_le_bytes).concat();
+        let field = [4 << 4, 0, 0, 0, 0, 0, 0, 0];
+        let paved = [3 << 4, 0, 0, 0, 0, 0, 0, 0];
+        let blocks = [field, paved].concat();
+
+        let sizes = [0, 0, columns.len() as u32, blocks.len() as u32, 0];
+        let mut bytes = VERSION.to_le_bytes().to_vec();
+        bytes.extend([1, 1, 0, 0]);
+        bytes.extend(sizes.iter().flat_map(|size| size.to_le_bytes()));
+        for y in 0..MAP_SIDE {
+            for x in 0..MAP_SIDE {
+                let offset: u32 = if pavement.contains(&(x, y)) { 4 } else { 0 };
+                bytes.extend(offset.to_le_bytes());
+            }
+        }
+        bytes.extend(columns);
+        bytes.extend(blocks);
+        bytes.extend([0; LOCATIONS_SIZE]);
+        parse_map(bytes.as_slice()).unwrap()
+    }
+
+    /// The blocks that somebody visits who starts in the middle of one.
+    fn visit(map: &Map, (x, y): (usize, usize), count: usize) -> Vec<(usize, usize)> {
+        let mut position = Vec3::new(x as f32 + 0.5, ELEVATION, y as f32 + 0.5);
+        let mut stroll = Stroll::start(map, position).unwrap();
+        (0..count)
+            .map(|_| {
+                stroll.go_on(map, &[], position);
+                position = stroll.next_position(map, &[], position).unwrap_or(position);
+                (position.x as usize, position.z as usize)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn leaves_single_block_of_pavement() {
+        let (start, other) = ((100, 100), (104, 101));
+        let map = field_with_pavement(&[start, other]);
+        let visited = visit(&map, start, 10);
+        // Straight there, then back, as there is nothing else.
+        assert_eq!(visited[4], other);
+        assert_eq!(visited[9], start);
+    }
+
+    #[test]
+    fn stays_on_pavement() {
+        let pavement = [(100, 100), (101, 100), (102, 100)];
+        let map = field_with_pavement(&pavement);
+        let visited = visit(&map, pavement[0], 100);
+        assert!(visited.iter().all(|place| pavement.contains(place)));
+        assert!(pavement.iter().all(|place| visited.contains(place)));
     }
 }
