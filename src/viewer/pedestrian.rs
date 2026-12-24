@@ -1,6 +1,7 @@
-use std::{f32::consts::PI, iter};
+use std::{f32::consts::PI, iter, mem};
 
 use glam::Vec3;
+use log::debug;
 use miniquad::KeyCode;
 use race_n_chase::{
     map::Map,
@@ -253,6 +254,8 @@ pub struct Pedestrian {
     stroll: Option<Stroll>,
     /// Why they run instead.
     fright: Option<Fright>,
+    /// Whether they stand still as they have nowhere to go.
+    waits: bool,
     weapon: Weapon,
     shoots: bool,
     /// How many seconds they cannot shoot for. Below zero, it is how long they could
@@ -291,6 +294,7 @@ impl Pedestrian {
             runs: false,
             stroll: None,
             fright: None,
+            waits: false,
             weapon: Weapon::None,
             shoots: false,
             reload_time: 0.0,
@@ -401,6 +405,10 @@ impl Pedestrian {
     fn run_from(&mut self, danger: Vec3, map: &Map, cars: &[ParkedCar]) {
         // Never towards it, even if that is the only way out.
         let clearance = self.position.distance(danger);
+        debug!(
+            "somebody at {:.2} runs away from {danger:.2}",
+            self.position
+        );
         // Do not walk on to where they were going first.
         self.stroll = Stroll::start(map, self.position);
         if let Some(stroll) = &mut self.stroll {
@@ -423,22 +431,34 @@ impl Pedestrian {
         if let Some(fright) = &mut self.fright {
             fright.time_left -= seconds;
         }
-        self.fright.take_if(|fright| fright.time_left <= 0.0);
+        let is_over = |fright: &mut Fright| fright.time_left <= 0.0;
+        if self.fright.take_if(is_over).is_some() {
+            debug!("somebody at {:.2} calms down", self.position);
+        }
         self.runs = self.fright.is_some();
         if self.stroll.is_none() {
             self.stroll = Stroll::start(map, self.position);
         }
-        let Some(stroll) = &mut self.stroll else {
-            return;
-        };
         let position = self.position;
-        let next = stroll.next_position(map, cars, position).or_else(|| {
-            match &self.fright {
-                Some(fright) => stroll.flee(map, cars, position, fright.danger, fright.clearance),
-                None => stroll.go_on(map, cars, position),
-            }
-            stroll.next_position(map, cars, position)
+        let next = self.stroll.as_mut().and_then(|stroll| {
+            stroll.next_position(map, cars, position).or_else(|| {
+                match &self.fright {
+                    Some(fright) => {
+                        stroll.flee(map, cars, position, fright.danger, fright.clearance);
+                    }
+                    None => stroll.go_on(map, cars, position),
+                }
+                stroll.next_position(map, cars, position)
+            })
         });
+        let waited = mem::replace(&mut self.waits, next.is_none());
+        if self.waits && !waited {
+            let reason = match self.fright {
+                Some(_) => "can get no further away",
+                None => "finds no way to go",
+            };
+            debug!("somebody at {position:.2} {reason}");
+        }
         let Some(next) = next else {
             return;
         };
@@ -598,6 +618,7 @@ impl Pedestrian {
                 if is_stopped && self.fire.is_some() {
                     self.rotation = random_rotation();
                 } else if let Some(stroll) = self.stroll.as_mut().filter(|_| is_stopped) {
+                    debug!("something stops somebody at {position:.2}");
                     stroll.turn_back();
                 }
             }

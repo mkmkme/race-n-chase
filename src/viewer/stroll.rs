@@ -122,14 +122,9 @@ impl Stroll {
             self.dead_end
         };
         let next = next.or_else(|| self.to.step_to_pavement(map, dead_end, is_way));
-        if self.dead_end != dead_end {
+        if self.dead_end != dead_end && next.is_some() {
             if let Some(Place { x, y, .. }) = dead_end {
-                let outcome = if next.is_some() {
-                    "leaves"
-                } else {
-                    "is stuck on"
-                };
-                debug!("somebody {outcome} the single block of pavement at {x}, {y}");
+                debug!("somebody leaves the single block of pavement at {x}, {y}");
             }
         }
         self.dead_end = dead_end;
