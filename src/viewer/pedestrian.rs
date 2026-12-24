@@ -81,7 +81,7 @@ const PUNCH_REACH: f32 = 0.25;
 const TURNING_SPEED: f32 = 200.0_f32.to_radians();
 /// How close shots and explosions have to be to scare people, in blocks. Chosen by eye.
 const FRIGHT_DISTANCE: f32 = 5.0;
-/// How long people run away after the last bang, in seconds. Chosen by eye.
+/// How long people run away after the last bang or a punch, in seconds. Chosen by eye.
 const FRIGHT_TIME: f32 = 5.0;
 /// How close people come to where they are strolling before they go on to the next
 /// place, in blocks, as in OpenGTA.
@@ -386,12 +386,20 @@ impl Pedestrian {
         if !self.is_on_their_feet() || self.position.distance(danger) > FRIGHT_DISTANCE {
             return;
         }
-        if self.fright.is_none() {
-            // Do not walk on to where they were going first.
-            self.stroll = Stroll::start(map, self.position);
-            if let Some(stroll) = &mut self.stroll {
-                stroll.flee(map, danger);
-            }
+        if let Some(fright) = &mut self.fright {
+            fright.danger = danger;
+            fright.time_left = FRIGHT_TIME;
+        } else {
+            self.run_from(danger, map);
+        }
+    }
+
+    /// Start to run away from `danger`.
+    fn run_from(&mut self, danger: Vec3, map: &Map) {
+        // Do not walk on to where they were going first.
+        self.stroll = Stroll::start(map, self.position);
+        if let Some(stroll) = &mut self.stroll {
+            stroll.flee(map, danger);
         }
         self.fright = Some(Fright {
             danger,
@@ -547,6 +555,8 @@ impl Pedestrian {
             let Knockdown { ago, direction } = *knockdown;
             if ago >= KNOCKDOWN_TIME {
                 self.knockdown = None;
+                // The punch came from there.
+                self.run_from(self.position - direction * PUNCH_REACH, map);
             } else if self.falling_sprite(ago, direction) != FALLING.len() - 1 {
                 self.stumble(direction, seconds, map, cars);
             }
