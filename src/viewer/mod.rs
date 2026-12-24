@@ -42,6 +42,7 @@ mod score;
 mod sounds;
 mod sprite_atlas;
 mod sprite_painter;
+mod stroll;
 mod tile_animations;
 mod tile_atlas;
 
@@ -385,6 +386,7 @@ impl Viewer {
         }
         for bystander in &mut self.bystanders {
             let was_alive = bystander.is_alive();
+            bystander.stroll(seconds, &self.map);
             moved |= bystander.advance(seconds, &self.map, &self.parked_cars);
             if was_alive && !bystander.is_alive() {
                 self.score.count(Deed::KillPerson, bystander.position);

@@ -1,4 +1,4 @@
-use std::iter;
+use std::{f32::consts::PI, iter};
 
 use glam::Vec3;
 use miniquad::KeyCode;
@@ -15,6 +15,7 @@ use super::{
     random_rotation,
     sounds::Effect,
     sprite_painter::SpriteSet,
+    stroll::Stroll,
 };
 
 /// How many sprites a step to the left and one to the right take. OpenGTA leaves
@@ -39,6 +40,9 @@ const RUNNING_PUNCH: u16 = 181;
 const BURNING_TIME: f32 = 3.0;
 /// How many sprites are shown per second, as in OpenGTA.
 const ANIMATION_SPEED: f32 = 7.0;
+/// How many sprites are shown per second of people who stroll, as measured in a
+/// recording of the original game.
+const STROLLING_ANIMATION_SPEED: f32 = 10.0;
 /// Half of how much room pedestrians take up next to and above each other, in
 /// blocks, as in OpenGTA.
 pub const EXTENT: Vec3 = Vec3::new(0.1, 0.25, 0.1);
@@ -54,6 +58,8 @@ const STEP_DOWN: f32 = 0.2;
 const GRAVITY: f32 = 30.0;
 /// In blocks per second, as in OpenGTA.
 const WALKING_SPEED: f32 = 1.0;
+/// In blocks per second, as measured in a recording of the original game.
+const STROLLING_SPEED: f32 = 0.63;
 /// In blocks per second, as in OpenGTA.
 const RUNNING_SPEED: f32 = 1.5;
 /// In blocks per second, as in OpenGTA.
@@ -68,6 +74,11 @@ const PUNCH_TIME: f32 = 12.0 * GAME_STEP;
 const PUNCH_REACH: f32 = 0.25;
 /// In radians per second, as in OpenGTA.
 const TURNING_SPEED: f32 = 200.0_f32.to_radians();
+/// How close people come to where they are strolling before they go on to the next
+/// place, in blocks, as in OpenGTA.
+const ARRIVAL_DISTANCE: f32 = 0.19;
+/// How far people can still have to turn while they stroll on, in radians.
+const LARGEST_TURN: f32 = 60.0_f32.to_radians();
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Walk {
@@ -217,6 +228,8 @@ pub struct Pedestrian {
     turn: Option<Turn>,
     /// Whether they run when they go forwards. Nobody runs backwards.
     runs: bool,
+    /// Where they walk by themselves.
+    stroll: Option<Stroll>,
     weapon: Weapon,
     shoots: bool,
     /// How many seconds they cannot shoot for. Below zero, it is how long they could
@@ -251,6 +264,7 @@ impl Pedestrian {
             walk: None,
             turn: None,
             runs: false,
+            stroll: None,
             weapon: Weapon::None,
             shoots: false,
             reload_time: 0.0,
@@ -332,6 +346,35 @@ impl Pedestrian {
             self.turn = None;
         }
         self.shoots &= !is_trigger(key);
+    }
+
+    /// Turn and walk along the pavement for some seconds without any keys. Where there
+    /// is no pavement, they stand still.
+    pub fn stroll(&mut self, seconds: f32, map: &Map) {
+        if !self.is_on_their_feet() {
+            return;
+        }
+        self.walk = None;
+        if self.stroll.is_none() {
+            self.stroll = Stroll::start(map, self.position);
+        }
+        let Some(stroll) = &mut self.stroll else {
+            return;
+        };
+        let position = self.position.with_y(0.0);
+        if stroll.destination().distance(position) < ARRIVAL_DISTANCE {
+            stroll.go_on(map);
+        }
+        let way = stroll.destination() - position;
+        if way.length() < ARRIVAL_DISTANCE {
+            return;
+        }
+        let turn = (way.x.atan2(way.z) - self.rotation + PI).rem_euclid(2.0 * PI) - PI;
+        let largest = seconds * TURNING_SPEED;
+        self.rotation += turn.clamp(-largest, largest);
+        if turn.abs() < LARGEST_TURN {
+            self.walk = Some(Walk::Forwards);
+        }
     }
 
     pub fn stop(&mut self) {
@@ -437,6 +480,7 @@ impl Pedestrian {
             };
             self.walked += forwards;
             let speed = match (self.is_running(), self.weapon) {
+                (false, _) if self.stroll.is_some() => STROLLING_SPEED,
                 (false, _) => WALKING_SPEED,
                 (true, Weapon::None) => RUNNING_SPEED,
                 (true, _) => ARMED_RUNNING_SPEED,
@@ -449,6 +493,8 @@ impl Pedestrian {
                 self.position = position;
                 if is_stopped && self.fire.is_some() {
                     self.rotation = random_rotation();
+                } else if let Some(stroll) = self.stroll.as_mut().filter(|_| is_stopped) {
+                    stroll.turn_back();
                 }
             }
         } else {
@@ -544,7 +590,12 @@ impl Pedestrian {
 
     /// How far they are in a cycle of walking or running.
     fn walking_frame(&self) -> usize {
-        let frame = (self.walked * ANIMATION_SPEED).floor() as i32;
+        let speed = if self.stroll.is_some() && !self.is_running() {
+            STROLLING_ANIMATION_SPEED
+        } else {
+            ANIMATION_SPEED
+        };
+        let frame = (self.walked * speed).floor() as i32;
         frame.rem_euclid(FRAMES_PER_CYCLE.into()) as usize
     }
 

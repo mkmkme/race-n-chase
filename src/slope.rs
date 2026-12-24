@@ -12,7 +12,7 @@ pub enum Side {
 }
 
 impl Side {
-    const ALL: [Self; 4] = [Self::North, Self::South, Self::West, Self::East];
+    pub const ALL: [Self; 4] = [Self::North, Self::South, Self::West, Self::East];
 
     pub fn opposite(self) -> Self {
         match self {
