@@ -6,7 +6,12 @@ use race_n_chase::{
     slope::Side,
 };
 
-use super::{obstacles, pedestrian::ELEVATION, random_below};
+use super::{
+    obstacles,
+    parked_car::{way_around, ParkedCar},
+    pedestrian::ELEVATION,
+    random_below,
+};
 
 /// One in how many times people turn off where they could also go straight on.
 const TURN_ODDS: usize = 8;
@@ -19,6 +24,9 @@ const LARGEST_STEP: f32 = 0.2;
 const LARGEST_SEARCH: usize = 500;
 /// How many blocks people look ahead for a place to run to.
 const LONGEST_FLIGHT: usize = 12;
+/// How close people come to where they are strolling before they go on to the next
+/// place, in blocks, as in OpenGTA.
+const ARRIVAL_DISTANCE: f32 = 0.19;
 
 /// A walk along the pavement that never ends. Elsewhere, it leads to the nearest
 /// pavement first.
@@ -45,26 +53,81 @@ impl Stroll {
         })
     }
 
-    /// Where to walk next. The height does not count.
-    pub fn destination(&self) -> Vec3 {
-        self.to.middle() + self.offset
+    /// Where to walk straight to from `position`. `None` if they have arrived or cannot
+    /// get there.
+    pub fn next_position(&self, map: &Map, cars: &[ParkedCar], position: Vec3) -> Option<Vec3> {
+        let destination = self.spot(self.to, map, cars)?.with_y(position.y);
+        if destination.distance(position) < ARRIVAL_DISTANCE {
+            return None;
+        }
+        way_around(map, cars, position, destination)
     }
 
-    /// Choose the next block after the destination.
-    pub fn go_on(&mut self, map: &Map) {
-        let next = if self.to.is_pavement(map) {
-            self.next_pavement(map)
+    /// Where they walk in a block: as close to their offset as the cars there let them.
+    fn spot(&self, place: Place, map: &Map, cars: &[ParkedCar]) -> Option<Vec3> {
+        let middle = place.standing_position(map)?;
+        let is_free = |offset: &Vec3| !cars.iter().any(|car| car.covers(middle + offset));
+        if is_free(&self.offset) {
+            return Some(middle + self.offset);
+        }
+        let largest = LARGEST_OFFSET as f32 / 100.0;
+        let xs = [self.offset.x, -largest, largest];
+        let zs = [self.offset.z, -largest, largest];
+        xs.into_iter()
+            .flat_map(|x| zs.map(|z| Vec3::new(x, 0.0, z)))
+            .filter(is_free)
+            .min_by(|a, b| {
+                let distance = |offset: &Vec3| offset.distance(self.offset);
+                distance(a).total_cmp(&distance(b))
+            })
+            .map(|offset| middle + offset)
+    }
+
+    /// Whether somebody at `position` in the block that they walk to can get from one
+    /// block to the next.
+    fn is_way(
+        &self,
+        map: &Map,
+        cars: &[ParkedCar],
+        position: Vec3,
+        from: Place,
+        to: Place,
+    ) -> bool {
+        let start = if from == self.to {
+            Some(position)
         } else {
-            self.to.step_to_pavement(map)
+            self.spot(from, map, cars)
+        };
+        start
+            .zip(self.spot(to, map, cars))
+            .is_some_and(|(start, end)| way_around(map, cars, start, end).is_some())
+    }
+
+    /// Choose the next block for somebody at `position`.
+    pub fn go_on(&mut self, map: &Map, cars: &[ParkedCar], position: Vec3) {
+        let is_way = |from, to| self.is_way(map, cars, position, from, to);
+        let next = if self.to.is_pavement(map) {
+            self.next_pavement(map, is_way)
+        } else {
+            self.to.step_to_pavement(map, is_way)
         };
         self.go_to(next);
     }
 
-    /// Choose the next block after the destination on the way to where `danger` is
+    /// Choose the next block for somebody at `position` on the way to where `danger` is
     /// furthest away, on pavement or not. Stay there if this is the place. The way gets
     /// no closer to the danger than `clearance`, in blocks.
-    pub fn flee(&mut self, map: &Map, danger: Vec3, clearance: f32) {
-        let next = self.to.step_away(map, danger, clearance);
+    pub fn flee(
+        &mut self,
+        map: &Map,
+        cars: &[ParkedCar],
+        position: Vec3,
+        danger: Vec3,
+        clearance: f32,
+    ) {
+        let next = self.to.step_away(map, danger, |from, to| {
+            to.distance(danger) >= clearance && self.is_way(map, cars, position, from, to)
+        });
         self.go_to(next);
     }
 
@@ -79,11 +142,15 @@ impl Stroll {
 
     /// The next block of pavement and the side that leads there: mostly straight on,
     /// and back only if there is no other.
-    fn next_pavement(&self, map: &Map) -> Option<(Side, Place)> {
+    fn next_pavement(
+        &self,
+        map: &Map,
+        is_way: impl Fn(Place, Place) -> bool,
+    ) -> Option<(Side, Place)> {
         let back = self.side.opposite();
         let next = |side| {
             let place = self.to.neighbour(map, side)?;
-            place.is_pavement(map).then_some((side, place))
+            (place.is_pavement(map) && is_way(self.to, place)).then_some((side, place))
         };
         let ahead = next(self.side);
         let mut turns: Vec<_> = Side::ALL
@@ -138,6 +205,12 @@ impl Place {
         Vec3::new(f32::from(self.x) + 0.5, 0.0, f32::from(self.y) + 0.5)
     }
 
+    /// Where somebody in the middle of the block is.
+    fn standing_position(self, map: &Map) -> Option<Vec3> {
+        let ground = self.ground_at(map, 0.5, 0.5)?;
+        Some(self.middle().with_y(ground + ELEVATION))
+    }
+
     /// How far the middle of the block is from `position`. The height does not count.
     fn distance(self, position: Vec3) -> f32 {
         self.middle().distance(position.with_y(0.0))
@@ -160,8 +233,13 @@ impl Place {
     }
 
     /// The first block on the shortest way to pavement and the side that leads there,
-    /// if there is any pavement near.
-    fn step_to_pavement(self, map: &Map) -> Option<(Side, Self)> {
+    /// if there is any pavement near. `is_way` tells whether one can get from a block to
+    /// the next.
+    fn step_to_pavement(
+        self,
+        map: &Map,
+        is_way: impl Fn(Self, Self) -> bool,
+    ) -> Option<(Side, Self)> {
         let mut seen = HashSet::from([self]);
         let mut queue = VecDeque::from([(self, None)]);
         while let Some((place, first_step)) = queue.pop_front() {
@@ -172,7 +250,8 @@ impl Place {
                 return None;
             }
             for (side, next) in place.steps(map) {
-                if seen.insert(next) {
+                if !seen.contains(&next) && is_way(place, next) {
+                    seen.insert(next);
                     queue.push_back((next, first_step.or(Some((side, next)))));
                 }
             }
@@ -182,8 +261,13 @@ impl Place {
 
     /// The first block on the shortest way to the place in reach that is furthest away
     /// from `danger`, and the side that leads there, unless this is the place already.
-    /// The way gets no closer to the danger than `clearance`, in blocks.
-    fn step_away(self, map: &Map, danger: Vec3, clearance: f32) -> Option<(Side, Self)> {
+    /// `is_way` tells whether one can get from a block to the next.
+    fn step_away(
+        self,
+        map: &Map,
+        danger: Vec3,
+        is_way: impl Fn(Self, Self) -> bool,
+    ) -> Option<(Side, Self)> {
         let mut furthest = (self.distance(danger), None);
         let mut seen = HashSet::from([self]);
         let mut queue = VecDeque::from([(self, None, 0)]);
@@ -196,7 +280,8 @@ impl Place {
                 continue;
             }
             for (side, next) in place.steps(map) {
-                if next.distance(danger) >= clearance && seen.insert(next) {
+                if !seen.contains(&next) && is_way(place, next) {
+                    seen.insert(next);
                     queue.push_back((next, first_step.or(Some((side, next))), length + 1));
                 }
             }
@@ -215,9 +300,8 @@ impl Place {
     /// Whether a wall keeps people in the middle of the block from leaving it on one
     /// side.
     fn is_walled(self, map: &Map, side: Side) -> bool {
-        self.ground_at(map, 0.5, 0.5).is_some_and(|ground| {
-            obstacles::is_blocked(map, self.middle().with_y(ground + ELEVATION), side)
-        })
+        self.standing_position(map)
+            .is_some_and(|position| obstacles::is_blocked(map, position, side))
     }
 
     /// The block that goes on beyond one side, which can be a level higher or

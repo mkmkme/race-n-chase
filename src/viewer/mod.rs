@@ -331,14 +331,17 @@ impl Viewer {
         let distance = position.distance(self.ear());
         self.sound_player.play(Effect::Explosion, distance);
         for bystander in &mut self.bystanders {
-            bystander.hear_bang(position, &self.map);
+            bystander.hear_bang(position, &self.map, &self.parked_cars);
         }
     }
 
-    /// Somebody in random clothes.
+    /// Somebody in random clothes on the ground below `position`, or next to the car or
+    /// the wall there.
     fn pedestrian_below(&self, position: Vec3) -> Pedestrian {
         let outfit = random_below(self.pedestrian_painter.outfit_count());
-        Pedestrian::below(position, &self.map, outfit)
+        let on_ground = Pedestrian::below(position, &self.map, outfit).position;
+        let place = parked_car::beside(&self.map, &self.parked_cars, on_ground);
+        Pedestrian::below(place, &self.map, outfit)
     }
 
     /// Where sounds are heard: the pedestrian hears them, or else the camera.
@@ -407,7 +410,7 @@ impl Viewer {
         for bystander in &mut self.bystanders {
             let was_alive = bystander.is_alive();
             let was_lying = bystander.time_lying().is_some();
-            bystander.stroll(seconds, &self.map);
+            bystander.stroll(seconds, &self.map, &self.parked_cars);
             let bystander_moved = bystander.advance(seconds, &self.map, &self.parked_cars);
             if bystander.is_calm() {
                 moved_calmly |= bystander_moved;
@@ -430,7 +433,7 @@ impl Viewer {
             if let Some(bullet) = pedestrian.shoot() {
                 self.bullets.push(bullet);
                 for bystander in &mut self.bystanders {
-                    bystander.hear_bang(pedestrian.position, &self.map);
+                    bystander.hear_bang(pedestrian.position, &self.map, &self.parked_cars);
                 }
                 if let Some(effect) = pedestrian.shot_effect() {
                     self.sound_player.play(effect, 0.0);

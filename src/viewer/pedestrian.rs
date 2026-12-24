@@ -86,9 +86,6 @@ const FRIGHT_TIME: f32 = 5.0;
 /// How far the danger has to move for people to look for another way, in blocks.
 /// Chosen by eye.
 const SAME_DANGER_DISTANCE: f32 = 0.5;
-/// How close people come to where they are strolling before they go on to the next
-/// place, in blocks, as in OpenGTA.
-const ARRIVAL_DISTANCE: f32 = 0.19;
 /// How far people can still have to turn while they stroll on, in radians.
 const LARGEST_TURN: f32 = 60.0_f32.to_radians();
 
@@ -387,7 +384,7 @@ impl Pedestrian {
     }
 
     /// Let them run away from a shot or an explosion at `danger` if it is close.
-    pub fn hear_bang(&mut self, danger: Vec3, map: &Map) {
+    pub fn hear_bang(&mut self, danger: Vec3, map: &Map, cars: &[ParkedCar]) {
         if !self.is_on_their_feet() || self.position.distance(danger) > FRIGHT_DISTANCE {
             return;
         }
@@ -396,18 +393,18 @@ impl Pedestrian {
                 fright.time_left = FRIGHT_TIME;
             }
             // It may be ahead of them now, so do not run on.
-            _ => self.run_from(danger, map),
+            _ => self.run_from(danger, map, cars),
         }
     }
 
     /// Start to run away from `danger`.
-    fn run_from(&mut self, danger: Vec3, map: &Map) {
+    fn run_from(&mut self, danger: Vec3, map: &Map, cars: &[ParkedCar]) {
         // Never towards it, even if that is the only way out.
         let clearance = self.position.distance(danger);
         // Do not walk on to where they were going first.
         self.stroll = Stroll::start(map, self.position);
         if let Some(stroll) = &mut self.stroll {
-            stroll.flee(map, danger, clearance);
+            stroll.flee(map, cars, self.position, danger, clearance);
         }
         self.fright = Some(Fright {
             danger,
@@ -418,7 +415,7 @@ impl Pedestrian {
 
     /// Turn and walk along the pavement for some seconds without any keys, or to it, or
     /// run away. Where there is no way to go, they stand still.
-    pub fn stroll(&mut self, seconds: f32, map: &Map) {
+    pub fn stroll(&mut self, seconds: f32, map: &Map, cars: &[ParkedCar]) {
         if !self.is_on_their_feet() {
             return;
         }
@@ -434,17 +431,18 @@ impl Pedestrian {
         let Some(stroll) = &mut self.stroll else {
             return;
         };
-        let position = self.position.with_y(0.0);
-        if stroll.destination().distance(position) < ARRIVAL_DISTANCE {
+        let position = self.position;
+        let next = stroll.next_position(map, cars, position).or_else(|| {
             match &self.fright {
-                Some(fright) => stroll.flee(map, fright.danger, fright.clearance),
-                None => stroll.go_on(map),
+                Some(fright) => stroll.flee(map, cars, position, fright.danger, fright.clearance),
+                None => stroll.go_on(map, cars, position),
             }
-        }
-        let way = stroll.destination() - position;
-        if way.length() < ARRIVAL_DISTANCE {
+            stroll.next_position(map, cars, position)
+        });
+        let Some(next) = next else {
             return;
-        }
+        };
+        let way = next - self.position;
         let turn = (way.x.atan2(way.z) - self.rotation + PI).rem_euclid(2.0 * PI) - PI;
         let largest = seconds * TURNING_SPEED;
         self.rotation += turn.clamp(-largest, largest);
@@ -565,7 +563,7 @@ impl Pedestrian {
             if ago >= KNOCKDOWN_TIME {
                 self.knockdown = None;
                 // The punch came from there.
-                self.run_from(self.position - direction * PUNCH_REACH, map);
+                self.run_from(self.position - direction * PUNCH_REACH, map, cars);
             } else if self.falling_sprite(ago, direction) != FALLING.len() - 1 {
                 self.stumble(direction, seconds, map, cars);
             }

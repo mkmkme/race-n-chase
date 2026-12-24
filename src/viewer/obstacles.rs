@@ -13,6 +13,8 @@ const CLEARANCE: f32 = 0.2;
 const STEP_HEIGHT: f32 = 0.3;
 /// How far inside a block its edges are looked at from, in blocks.
 const EDGE_OFFSET: f32 = 0.001;
+/// How much closer to a wall a way can lead, in blocks. Its steps are not exact.
+const TOLERANCE: f32 = 0.001;
 
 /// The walls that one can walk through or under: signs, gantries and poles.
 /// OpenGTA has only the list for style 1, which it uses for all of them, though
@@ -39,6 +41,38 @@ pub fn walk(map: &Map, cars: &[ParkedCar], position: Vec3, step: Vec3) -> Vec3 {
         return position;
     }
     end
+}
+
+/// The closest place to `position` that is as far from the walls around its block as
+/// people stay.
+pub fn keep_off_walls(map: &Map, position: Vec3) -> Vec3 {
+    let (x, z) = (position.x.floor(), position.z.floor());
+    let mut place = position;
+    if is_blocked(map, position, Side::West) {
+        place.x = place.x.max(x + CLEARANCE);
+    }
+    if is_blocked(map, position, Side::East) {
+        place.x = place.x.min(x + 1.0 - CLEARANCE);
+    }
+    if is_blocked(map, position, Side::North) {
+        place.z = place.z.max(z + CLEARANCE);
+    }
+    if is_blocked(map, position, Side::South) {
+        place.z = place.z.min(z + 1.0 - CLEARANCE);
+    }
+    place
+}
+
+/// Whether no wall is in the way of somebody who walks straight from `start` to `end`.
+pub fn is_free_of_walls(map: &Map, start: Vec3, end: Vec3) -> bool {
+    // Each step only looks at the walls of the block that it starts in.
+    let count = (start.distance(end) / CLEARANCE).ceil().max(1.0);
+    let step = (end - start) / count;
+    (0..count as usize).all(|index| {
+        let position = start + step * index as f32;
+        let end = position + step;
+        move_along_walls(map, CLEARANCE, position, step).abs_diff_eq(end, TOLERANCE)
+    })
 }
 
 /// Where a bullet gets that flies on by `step`, which has to be shorter than a
