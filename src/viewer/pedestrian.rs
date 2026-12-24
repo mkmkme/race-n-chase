@@ -258,6 +258,8 @@ pub struct Pedestrian {
     knockdown: Option<Knockdown>,
     /// The shot that killed them. One is enough.
     shot: Option<Shot>,
+    /// Where drops of their blood landed, in blocks.
+    pub drops: Vec<Vec3>,
     /// Burns on them until they die, and then on the body for a while.
     pub fire: Option<Fire>,
 }
@@ -282,6 +284,7 @@ impl Pedestrian {
             fall_speed: None,
             knockdown: None,
             shot: None,
+            drops: Vec::new(),
             fire: None,
         }
     }
@@ -320,6 +323,7 @@ impl Pedestrian {
             position: self.position,
             is_flame: false,
         });
+        self.drops.push(self.position);
     }
 
     /// The same as [`Self::kill`], but the body burns.
@@ -477,6 +481,7 @@ impl Pedestrian {
             let shot = *shot;
             if self.time_lying().is_none() {
                 self.stumble(shot.direction, seconds, map, cars);
+                self.drip();
             } else if self.fall_speed.is_none() {
                 return self.fire.is_some() || self.is_bleeding();
             }
@@ -562,6 +567,14 @@ impl Pedestrian {
         if !self.is_hit_in_front(direction) && self.fall_speed.is_none() {
             let step = direction * seconds * STUMBLING_SPEED;
             self.position = obstacles::walk(map, cars, self.position, step);
+        }
+    }
+
+    /// Leave more drops of blood on the ground if the last ones are far enough away.
+    fn drip(&mut self) {
+        let is_far = |drops: &Vec3| drops.distance(self.position) >= blood::DROPS_DISTANCE;
+        if self.fall_speed.is_none() && self.drops.last().is_some_and(is_far) {
+            self.drops.push(self.position);
         }
     }
 

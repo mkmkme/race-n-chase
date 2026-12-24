@@ -22,17 +22,11 @@ pub const BLEEDING_TIME: f32 = (POOL.len() + 1) as f32 * POOL_SPRITE_TIME;
 const STAIN: u16 = 366;
 /// With which sprite of the pool the stain shows up.
 const STAIN_START: usize = 3;
+/// How far somebody who bleeds gets before more drops land, in blocks: 6 pixels of a
+/// sprite, as measured in a recording of the original game.
+pub const DROPS_DISTANCE: f32 = 6.0 / 64.0;
 /// How many sprites of the spark are shown per second.
 const SPARK_SPEED: f32 = 25.0;
-/// Where the drops land: how far to the side, and how far towards where the bullet
-/// came from, in blocks. Chosen to look like the original game.
-const LANDINGS: [(f32, f32); 5] = [
-    (-0.08, 0.12),
-    (0.07, 0.16),
-    (-0.03, 0.24),
-    (0.1, 0.29),
-    (-0.07, 0.34),
-];
 /// How far the spark is from the middle of the body, towards where the bullet came
 /// from, in blocks.
 const SPARK_DISTANCE: f32 = 0.25;
@@ -70,32 +64,36 @@ impl BloodPainter {
             return;
         };
         let back = -shot.direction;
-        let side = back.cross(Vec3::Y);
         let rotation = Quat::from_rotation_y(shot.direction.x.atan2(shot.direction.z));
-        let mut draw_sprite = |sprite: usize, position: Vec3| {
+        let mut draw_sprite = |sprite: usize, position: Vec3, rotation: Quat| {
             self.0
                 .draw(graphics, view_projection, sprite, position, rotation);
         };
         let spark = (shot.ago * SPARK_SPEED) as usize;
         if spark < SPARK.len() {
             let offset = back * SPARK_DISTANCE + Vec3::Y * SPARK_ELEVATION;
-            draw_sprite(spark, shot.position + offset);
+            draw_sprite(spark, shot.position + offset, rotation);
         }
-        for (right, behind) in LANDINGS {
-            let offset = side * right + back * behind - Vec3::Y * DROPS_DEPTH;
-            draw_sprite(SPARK.len(), shot.position + offset);
+        for drops in &pedestrian.drops {
+            let position = *drops - Vec3::Y * DROPS_DEPTH;
+            draw_sprite(SPARK.len(), position, Quat::IDENTITY);
         }
         let time_lying = pedestrian.time_lying().unwrap_or(0.0);
         let Some(pool) = ((time_lying / POOL_SPRITE_TIME) as usize).checked_sub(1) else {
             return;
         };
         if pool >= STAIN_START {
-            draw_sprite(SPARK.len() + 1, pedestrian.position - Vec3::Y * STAIN_DEPTH);
+            draw_sprite(
+                SPARK.len() + 1,
+                pedestrian.position - Vec3::Y * STAIN_DEPTH,
+                rotation,
+            );
         }
         if pool < POOL.len() {
             draw_sprite(
                 SPARK.len() + 2 + pool,
                 pedestrian.position - Vec3::Y * POOL_DEPTH,
+                rotation,
             );
         }
     }
