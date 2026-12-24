@@ -86,14 +86,14 @@ impl BloodPainter {
             draw_sprite(
                 SPARK.len() + 1,
                 pedestrian.position - Vec3::Y * STAIN_DEPTH,
-                rotation,
+                Quat::IDENTITY,
             );
         }
         if pool < POOL.len() {
             draw_sprite(
                 SPARK.len() + 2 + pool,
                 pedestrian.position - Vec3::Y * POOL_DEPTH,
-                rotation,
+                Quat::IDENTITY,
             );
         }
     }
