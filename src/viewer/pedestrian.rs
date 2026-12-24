@@ -83,6 +83,9 @@ const TURNING_SPEED: f32 = 200.0_f32.to_radians();
 const FRIGHT_DISTANCE: f32 = 5.0;
 /// How long people run away after the last bang or a punch, in seconds. Chosen by eye.
 const FRIGHT_TIME: f32 = 5.0;
+/// How far the danger has to move for people to look for another way, in blocks.
+/// Chosen by eye.
+const SAME_DANGER_DISTANCE: f32 = 0.5;
 /// How close people come to where they are strolling before they go on to the next
 /// place, in blocks, as in OpenGTA.
 const ARRIVAL_DISTANCE: f32 = 0.19;
@@ -234,6 +237,8 @@ struct Knockdown {
 struct Fright {
     /// In blocks.
     danger: Vec3,
+    /// How far they were from it when they started to run, in blocks. They get no closer.
+    clearance: f32,
     /// For how many more seconds they run.
     time_left: f32,
 }
@@ -386,23 +391,27 @@ impl Pedestrian {
         if !self.is_on_their_feet() || self.position.distance(danger) > FRIGHT_DISTANCE {
             return;
         }
-        if let Some(fright) = &mut self.fright {
-            fright.danger = danger;
-            fright.time_left = FRIGHT_TIME;
-        } else {
-            self.run_from(danger, map);
+        match &mut self.fright {
+            Some(fright) if fright.danger.distance(danger) < SAME_DANGER_DISTANCE => {
+                fright.time_left = FRIGHT_TIME;
+            }
+            // It may be ahead of them now, so do not run on.
+            _ => self.run_from(danger, map),
         }
     }
 
     /// Start to run away from `danger`.
     fn run_from(&mut self, danger: Vec3, map: &Map) {
+        // Never towards it, even if that is the only way out.
+        let clearance = self.position.distance(danger);
         // Do not walk on to where they were going first.
         self.stroll = Stroll::start(map, self.position);
         if let Some(stroll) = &mut self.stroll {
-            stroll.flee(map, danger);
+            stroll.flee(map, danger, clearance);
         }
         self.fright = Some(Fright {
             danger,
+            clearance,
             time_left: FRIGHT_TIME,
         });
     }
@@ -428,7 +437,7 @@ impl Pedestrian {
         let position = self.position.with_y(0.0);
         if stroll.destination().distance(position) < ARRIVAL_DISTANCE {
             match &self.fright {
-                Some(fright) => stroll.flee(map, fright.danger),
+                Some(fright) => stroll.flee(map, fright.danger, fright.clearance),
                 None => stroll.go_on(map),
             }
         }

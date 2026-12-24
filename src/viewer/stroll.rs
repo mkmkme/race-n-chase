@@ -17,6 +17,8 @@ const LARGEST_OFFSET: usize = 25;
 const LARGEST_STEP: f32 = 0.2;
 /// How many blocks people look at for the nearest pavement.
 const LARGEST_SEARCH: usize = 500;
+/// How many blocks people look ahead for a place to run to.
+const LONGEST_FLIGHT: usize = 12;
 
 /// A walk along the pavement that never ends. Elsewhere, it leads to the nearest
 /// pavement first.
@@ -58,19 +60,11 @@ impl Stroll {
         self.go_to(next);
     }
 
-    /// Choose the next block after the destination as far away from `danger` as
-    /// possible, on pavement or not, and back only if there is no other.
-    pub fn flee(&mut self, map: &Map, danger: Vec3) {
-        let is_back = |side| self.from != self.to && side == self.side.opposite();
-        let next = Side::ALL
-            .into_iter()
-            .filter(|&side| !self.to.is_walled(map, side))
-            .filter_map(|side| Some((side, self.to.neighbour(map, side)?)))
-            .max_by(|(side, place), (other_side, other)| {
-                is_back(*other_side)
-                    .cmp(&is_back(*side))
-                    .then(place.distance(danger).total_cmp(&other.distance(danger)))
-            });
+    /// Choose the next block after the destination on the way to where `danger` is
+    /// furthest away, on pavement or not. Stay there if this is the place. The way gets
+    /// no closer to the danger than `clearance`, in blocks.
+    pub fn flee(&mut self, map: &Map, danger: Vec3, clearance: f32) {
+        let next = self.to.step_away(map, danger, clearance);
         self.go_to(next);
     }
 
@@ -177,18 +171,45 @@ impl Place {
             if seen.len() > LARGEST_SEARCH {
                 return None;
             }
-            for side in Side::ALL {
-                if place.is_walled(map, side) {
-                    continue;
-                }
-                if let Some(next) = place.neighbour(map, side) {
-                    if seen.insert(next) {
-                        queue.push_back((next, first_step.or(Some((side, next)))));
-                    }
+            for (side, next) in place.steps(map) {
+                if seen.insert(next) {
+                    queue.push_back((next, first_step.or(Some((side, next)))));
                 }
             }
         }
         None
+    }
+
+    /// The first block on the shortest way to the place in reach that is furthest away
+    /// from `danger`, and the side that leads there, unless this is the place already.
+    /// The way gets no closer to the danger than `clearance`, in blocks.
+    fn step_away(self, map: &Map, danger: Vec3, clearance: f32) -> Option<(Side, Self)> {
+        let mut furthest = (self.distance(danger), None);
+        let mut seen = HashSet::from([self]);
+        let mut queue = VecDeque::from([(self, None, 0)]);
+        while let Some((place, first_step, length)) = queue.pop_front() {
+            let distance = place.distance(danger);
+            if distance > furthest.0 {
+                furthest = (distance, first_step);
+            }
+            if length == LONGEST_FLIGHT {
+                continue;
+            }
+            for (side, next) in place.steps(map) {
+                if next.distance(danger) >= clearance && seen.insert(next) {
+                    queue.push_back((next, first_step.or(Some((side, next))), length + 1));
+                }
+            }
+        }
+        furthest.1
+    }
+
+    /// The blocks that one can walk on to from this one, and the sides that lead there.
+    fn steps(self, map: &Map) -> impl Iterator<Item = (Side, Self)> + '_ {
+        Side::ALL
+            .into_iter()
+            .filter(move |&side| !self.is_walled(map, side))
+            .filter_map(move |side| Some((side, self.neighbour(map, side)?)))
     }
 
     /// Whether a wall keeps people in the middle of the block from leaving it on one
