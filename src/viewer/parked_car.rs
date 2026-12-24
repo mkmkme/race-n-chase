@@ -138,10 +138,8 @@ impl ParkedCar {
     /// OpenGTA only stops steps towards the middle, so that nobody gets stuck,
     /// but that lets people in past the middle. Do so only if they are inside.
     pub fn blocks(&self, start: Vec3, end: Vec3) -> bool {
-        let (start, end) = (self.to_local(start), self.to_local(end));
-        let is_inside = |position: Vec3| position.abs().cmplt(self.extent - TOLERANCE).all();
-        is_inside(end)
-            && (!is_inside(start) || end.xz().length_squared() < start.xz().length_squared())
+        let distance = |position| self.to_local(position).xz().length_squared();
+        self.covers(end) && (!self.covers(start) || distance(end) < distance(start))
     }
 
     /// Whether somebody at `position` would touch the car.
@@ -157,6 +155,12 @@ impl ParkedCar {
 
     /// Whether somebody would touch the car on the straight way from `start` to `end`.
     fn is_between(&self, start: Vec3, end: Vec3) -> bool {
+        // As in `covers`, most cars are too far away to need a closer look.
+        let middle = start.midpoint(end).xz();
+        let reach = self.extent.length() + start.distance(end) / 2.0;
+        if middle.distance_squared(self.position.xz()) > reach * reach {
+            return false;
+        }
         let (start, end) = (self.to_local(start), self.to_local(end));
         let extent = self.extent - TOLERANCE;
         if start.y.abs() >= extent.y {
